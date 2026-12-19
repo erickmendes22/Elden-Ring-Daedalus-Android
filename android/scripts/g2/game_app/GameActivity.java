@@ -272,7 +272,7 @@ public class GameActivity extends SDLActivity {
                     File root=EldenAot.root(this).getCanonicalFile();
                     String prefix=root.getPath()+"/";
                     if(!work.getPath().startsWith(prefix) ||
-                       !work.getPath().substring(prefix.length()).matches("[a-f0-9]{64}/([a-f0-9]{64}|none)") ||
+                       !work.getPath().substring(prefix.length()).matches("[a-f0-9]{64}/([a-f0-9]{64}|none)(/fast)?") ||
                        !new File(work,"ready").isFile() || !new File(work,"libeldenaot.so").isFile() ||
                        !new File(work,"boot-linked.bin").isFile())
                         throw new IllegalStateException("Invalid native AOT cache");

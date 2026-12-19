@@ -20,11 +20,10 @@ final class EldenAot {
     private static final String[] BUNDLE = {
         "helpers-aarch64.o", "libbbcpu-stub.so", "libm.so", "libclang_rt.builtins-aarch64-android.a"
     };
-    // The GoW III local profile uses two workers to bound RAM and resumes finished shards.
+    // Leave worker and shard counts to the compiler memory planner for new builds.
     private static final List<String> FLAGS = Arrays.asList(
             "--target", "aarch64", "--host", "armv8.2", "--resume-entries",
-            "--no-callee-saved", "-O2", "--no-nice", "--progress", "--resume",
-            "--jobs", "2", "--shards", "64");
+            "--no-callee-saved", "--no-nice", "--progress", "--resume");
     private static final Pattern TRAPS = Pattern.compile("units with bbr_trap \\(unsupported ops\\):\\s*(\\d+)");
     static String hash(Path p)throws IOException {return hash(p,null);}
     static String hash(Path p, Job job)throws IOException {
@@ -40,7 +39,7 @@ final class EldenAot {
     static String readText(Path path)throws IOException {
         return new String(Files.readAllBytes(path),java.nio.charset.StandardCharsets.UTF_8);
     }
-    private static long verifiedUnits(Path work) throws IOException {
+    private static long verifiedUnits(Path work,String libraryHash) throws IOException {
         Path library = work.resolve(LIBRARY);
         byte[] elf = new byte[20];
         try (DataInputStream raw = new DataInputStream(Files.newInputStream(library))) { raw.readFully(elf); }
@@ -56,7 +55,7 @@ final class EldenAot {
             Matcher traps = TRAPS.matcher(stats);
             if (meta.optInt("abi_version") != 2 || units <= 0 || meta.optLong("so_size") != Files.size(library) ||
                     !COMPILER_VERSION.equals(meta.optString("compiler_version")) ||
-                    !meta.optString("so_sha256").equals(hash(library)) || !traps.find() ||
+                    !meta.optString("so_sha256").equals(libraryHash) || !traps.find() ||
                     stats.contains("LoadMemTSO") || stats.contains("StoreMemTSO")) {
                 throw new IOException("O cache AOT falhou na validação do ABI, SHA-256 ou relatório");
             }
@@ -75,11 +74,18 @@ final class EldenAot {
         void cancel() {
             cancelled=true;
             Process p=child;
-            if(p!=null) p.destroyForcibly();
+            if(p!=null) stop(p);
         }
         void attach(Process p) {
             child=p;
-            if(cancelled) p.destroyForcibly();
+            if(cancelled) stop(p);
+        }
+        private void stop(Process p) {
+            p.destroy();
+            new Thread(()->{
+                try { if(!p.waitFor(5,java.util.concurrent.TimeUnit.SECONDS))p.destroyForcibly(); }
+                catch(InterruptedException e){Thread.currentThread().interrupt();p.destroyForcibly();}
+            },"AotStop").start();
         }
         void check() throws InterruptedIOException {
             if(cancelled) throw new InterruptedIOException("AOT interrompido");
@@ -103,20 +109,33 @@ final class EldenAot {
             throw new IOException("Compilador ARM64 incompatível");
         String bootHash=hash(boot.toPath(),job), patchHash=patches==null?"none":hash(patches.toPath(),job);
         job.check();
-        Path work=Files.createDirectories(root(ctx).toPath().resolve(bootHash).resolve(patchHash));
+        Path legacy=root(ctx).toPath().resolve(bootHash).resolve(patchHash);
+        boolean slow=ctx.getSharedPreferences("launcher",0).getBoolean("er_aot_optimize",false);
+        // Preserve completed releases and partial -O2 builds. Never mix object files.
+        Path work=Files.createDirectories(slow ? legacy : legacy.resolve("fast"));
         Path input=work.resolve("boot-linked.bin"), ready=work.resolve("ready"), lib=work.resolve(LIBRARY);
-        List<Long> extra=AotEntryCoverage.misses(work.resolve("misses.txt"));
-        if(Files.isRegularFile(ready)){
+        TreeSet<Long> extra=new TreeSet<>(AotEntryCoverage.misses(legacy.resolve("misses.txt")));
+        extra.addAll(AotEntryCoverage.misses(legacy.resolve("fast/misses.txt")));
+        for(Path candidate:slow?Collections.singletonList(legacy):Arrays.asList(work,legacy)){
+            Path marker=candidate.resolve("ready");
+            if(!Files.isRegularFile(marker))continue;
             try {
-                if(readText(ready).equals(digest+hash(input,job)+hash(lib,job)) &&
-                    AotEntryCoverage.read(work.resolve("required-entries.txt")).containsAll(extra)){
-                    verifiedUnits(work);
-                    return work.toFile();
+                String libHash=hash(candidate.resolve(LIBRARY),job);
+                if(readText(marker).equals(digest+hash(candidate.resolve("boot-linked.bin"),job)+libHash) &&
+                    AotEntryCoverage.read(candidate.resolve("required-entries.txt")).containsAll(extra)){
+                    verifiedUnits(candidate,libHash);
+                    job.check();
+                    return candidate.toFile();
                 }
             }catch(InterruptedIOException cancelled){throw cancelled;}catch(IOException stale){progress.accept("Reconstruindo o cache AOT");}
-            Files.delete(ready);
         }
+        Files.deleteIfExists(ready);
         job.check();
+        for(String name:new String[]{"eboot.bin","sce_module/libc.prx","sce_module/libSceFios2.prx","sce_module/libSceNpCppWebApi.prx"}){
+            File source=new File(game,name);
+            if(!source.isFile()||!source.canRead()||source.length()==0)
+                throw new IOException("Arquivo ausente ou ilegível: "+name);
+        }
         Path bundle=Files.createDirectories(work.resolve("bundle"));
         for(String file:BUNDLE)try(InputStream in=ctx.getAssets().open("aot/bundle/"+file)){
             Files.copy(in,bundle.resolve(file),StandardCopyOption.REPLACE_EXISTING);
@@ -136,35 +155,63 @@ final class EldenAot {
         Path stats=work.resolve("compile.txt"),map=work.resolve("unit-map.txt");
         Files.deleteIfExists(stats);Files.deleteIfExists(map);
         List<String> cmd=new ArrayList<>(Arrays.asList(compiler.toString(),"--boot",input.toString(),
-            "--game-dir",game.getAbsolutePath(),"--prx-dir",game.getAbsolutePath(),
+            "--game-dir",game.getAbsolutePath(),"--json",work.resolve("libeldenaot.json").toString(),
             "--so",lib.toString(),"--stats",stats.toString(),"--bundle-dir",bundle.toString(),
             "--dump-units",map.toString(),"--extra-entries",entries.toString(),"--check-entries",String.join(",",pcs)));
         cmd.addAll(FLAGS);
+        if(slow)cmd.addAll(Arrays.asList("-O2","--jobs","2","--shards","64"));
+        else cmd.add("-O0");
+        // Only skip discovery on resume when the compiler, image and entry set match.
+        Path checked=work.resolve("preflight.ok");
+        String imageHash=hash(input,job);
+        String identity=digest+imageHash+hash(entries,job);
+        if(!Files.isRegularFile(checked)||!identity.equals(readText(checked))){
+            List<String> probe=new ArrayList<>(cmd);
+            probe.add("--units-only");
+            execute(probe,work,progress,job,true,"Verificando entradas ARM64");
+            AotEntryCoverage.requireUnits(entries,map);
+            Files.write(checked,identity.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            Files.deleteIfExists(map);
+            Files.deleteIfExists(stats);
+        }
+        execute(cmd,work,progress,job,false,slow?"ARM64 O2":"ARM64 rápido");
         job.check();
-        Process p=new ProcessBuilder(cmd).directory(work.toFile()).redirectErrorStream(true).start();
-        job.attach(p);
-        boolean done=false;
-        String error="";
-        try(BufferedReader r=new BufferedReader(new InputStreamReader(p.getInputStream()));
-            PrintWriter log=new PrintWriter(work.resolve("compiler.log").toFile())){
-            for(String line;(line=r.readLine())!=null;){
-                log.println(line);
-                if(line.startsWith("BBR-PROGRESS "))progress.accept("ARM64 sem TSO · "+line.substring(13));
-                if(line.startsWith("BBR-ERROR "))error=line.substring(10);
-                if(line.equals("BBR-DONE 0"))done=true;
-            }
-            int result=p.waitFor();
-            if(result!=0 || !done)throw new IOException("Compilação ARM64 ("+result+") "+error);
-        }finally{job.finish(p);}
-        job.check();
-        long n=verifiedUnits(work);
+        String libHash=hash(lib,job);
+        long n=verifiedUnits(work,libHash);
         if(!lib.toFile().setReadOnly())throw new IOException("Não foi possível proteger a biblioteca AOT");
         Path pending=work.resolve("ready.part");
         job.check();
-        Files.write(pending,(digest+hash(input,job)+hash(lib,job)).getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+        if(!imageHash.equals(hash(input,job))) throw new IOException("Imagem alterada durante a compilação");
+        Files.write(pending,(digest+imageHash+libHash).getBytes(java.nio.charset.StandardCharsets.US_ASCII));
         job.check();
         Files.move(pending,ready,StandardCopyOption.ATOMIC_MOVE);
         progress.accept("ARM64 pronto · "+n+" unidades");
         return work.toFile();
+    }
+
+    private static void execute(List<String> cmd, Path work, Consumer<String> progress, Job job,
+                                boolean probe, String stage)throws Exception {
+        job.check();
+        progress.accept(stage);
+        Process p=new ProcessBuilder(cmd).directory(work.toFile()).redirectErrorStream(true).start();
+        job.attach(p);
+        long previous=System.nanoTime()-250000000L;
+        boolean done=false;
+        String error="";
+        try(BufferedReader r=new BufferedReader(new InputStreamReader(p.getInputStream()));
+            PrintWriter log=new PrintWriter(work.resolve(probe?"preflight.log":"compiler.log").toFile())){
+            for(String line;(line=r.readLine())!=null;){
+                log.println(line);
+                if(line.startsWith("BBR-PROGRESS ") && System.nanoTime()-previous>=250000000L) {
+                    previous=System.nanoTime();
+                    progress.accept(stage+" · "+line.substring(13));
+                }
+                if(line.startsWith("BBR-ERROR "))error=line.substring(10);
+                if(line.equals("BBR-DONE 0"))done=true;
+            }
+            int result=p.waitFor();
+            job.check();
+            if(result!=0 || (!probe&&!done) || !error.isEmpty())throw new IOException(stage+" ("+result+") "+error);
+        }finally{job.finish(p);}
     }
 }

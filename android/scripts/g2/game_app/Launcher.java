@@ -590,6 +590,7 @@ public class Launcher extends Activity {
             LinearLayout cpu=card(patches,"CPU");
             final CheckBox patchAot = check(cpu,er("Native ARM64 AOT (experimental)","AOT nativo ARM64 (experimental)"),"er_native_aot_13",false);
             linkAotControls(homeAot,patchAot);
+            check(cpu,er("Slower optimized build (O2) · resume 0.1.3","Compilação lenta otimizada (O2) · retomar 0.1.3"),"er_aot_optimize",false);
             note(cpu,er("Compiles the game on this device before play. Keep this screen open. Disable to use FEX.",
                         "Compila o jogo no aparelho antes de jogar. Mantenha esta tela aberta. Desative para usar o FEX."));
             LinearLayout effects=card(patches,er("IMAGE EFFECTS","EFEITOS DE IMAGEM"));
