@@ -1,0 +1,34 @@
+name: Import Elden Ring source
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/import-elden.yml']
+permissions:
+  contents: write
+jobs:
+  import:
+    if: github.repository == 'erickmendes22/Elden-Ring-Daedalus-Android' && github.event.before == '68a1ce64734264b2eee8c26275ed17af33b91b78'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+      - name: Import verified source tree and Git history without running the build
+        shell: bash
+        run: |
+          set -euo pipefail
+          src=4ebe7bfc4610ee5fdfac3af5da0e507bc5eb404a
+          git fetch --no-tags https://github.com/erickmendes22/uncharted-android.git refs/heads/elden-ring-daedalus-android
+          test "$(git rev-parse FETCH_HEAD)" = "$src"
+          test "$(git rev-parse "$src^{tree}")" = "a8fc7dcef36255e2cf1912754aaac2437d4f6c9b"
+          git read-tree "$src"
+          git restore --source=HEAD --staged -- README.md .github/workflows/
+          git update-index --add --cacheinfo "100644,$(git rev-parse "$src:README.md"),README.uncharted.md"
+          tree=$(git write-tree)
+          git diff --exit-code "$src" "$tree" -- . ':!README.md' ':!README.uncharted.md' ':!.github/workflows/*'
+          git diff --exit-code HEAD "$tree" -- .github/workflows/
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          imported=$(git commit-tree "$tree" -p HEAD -p "$src" -m "Import Elden Ring 0.2.41 with upstream history [skip ci]")
+          git push origin "$imported:refs/heads/main"
