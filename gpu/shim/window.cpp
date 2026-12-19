@@ -1,0 +1,302 @@
+// bbport: SDL3 window for the Vulkan swapchain (X11 or Wayland).
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <SDL3/SDL.h>
+#include "common/assert.h"
+#include "common/logging/log.h"
+#include "sdl_window.h"
+#include "bbport_overlay.h"
+#ifdef __ANDROID__
+#include "bbport_touchpad.h"
+#endif
+
+extern "C" void runtime_audio_background(int background); // g2-arm64: src/runtime_audio.c
+
+namespace {
+// bbport: mouse input for runtime_pad.c (keyboard and mouse controls). The window thread adds
+// the motion, buttons and wheel of its events; the pad sampling takes them (bbgpu_mouse_sample).
+std::mutex mouse_mutex;
+float mouse_dx{}, mouse_dy{};
+int mouse_wheel{};
+u32 mouse_buttons{};
+std::atomic<bool> mouse_look{false}, mouse_captured{false};
+bool window_focused{true};
+
+u32 MouseBit(u8 button) {
+    switch (button) {
+    case SDL_BUTTON_LEFT: return 1u;
+    case SDL_BUTTON_RIGHT: return 2u;
+    case SDL_BUTTON_MIDDLE: return 4u;
+    case SDL_BUTTON_X1: return 8u;
+    case SDL_BUTTON_X2: return 16u;
+    default: return 0u;
+    }
+}
+} // namespace
+
+extern "C" void bbgpu_mouse_configure(int look) {
+    mouse_look = look != 0;
+}
+
+extern "C" int bbgpu_mouse_sample(float* dx, float* dy, uint32_t* buttons, int* wheel) {
+    std::scoped_lock lock{mouse_mutex};
+    *dx = mouse_dx;
+    *dy = mouse_dy;
+    *buttons = mouse_buttons;
+    *wheel = mouse_wheel;
+    mouse_dx = mouse_dy = 0.0f;
+    mouse_wheel = 0;
+    return mouse_captured ? 1 : 0;
+}
+
+namespace Frontend {
+
+WindowSDL::WindowSDL(s32 width_, s32 height_, const char* title) : width{width_}, height{height_} {
+#ifdef __ANDROID__
+    // SDL otherwise overrides sensorLandscape for a resizable window and permits portrait.
+    SDL_SetHint("SDL_ORIENTATIONS", "LandscapeLeft LandscapeRight");
+#endif
+    // Gamepads are sampled by runtime_pad.c; their events are pumped here with the window's.
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
+        UNREACHABLE_MSG("Failed to initialize SDL video: {}", SDL_GetError());
+    }
+    SDL_PropertiesID props = SDL_CreateProperties();
+    SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, title);
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_X_NUMBER, SDL_WINDOWPOS_CENTERED);
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_Y_NUMBER, SDL_WINDOWPOS_CENTERED);
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, width_);
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, height_);
+    SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_RESIZABLE_BOOLEAN, true);
+    SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_VULKAN_BOOLEAN, true);
+    const char* fullscreen = std::getenv("BB_FULLSCREEN");
+    SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_FULLSCREEN_BOOLEAN, fullscreen && fullscreen[0] == '1');
+    base_title = title;
+    window = SDL_CreateWindowWithProperties(props);
+    SDL_DestroyProperties(props);
+    ASSERT_MSG(window, "Failed to create window: {}", SDL_GetError());
+
+    const char* driver = SDL_GetCurrentVideoDriver();
+    const SDL_PropertiesID wp = SDL_GetWindowProperties(window);
+#ifdef _WIN32
+    if (driver && !std::strcmp(driver, "windows")) {
+        window_info.type = WindowSystemType::Windows;
+        window_info.render_surface = SDL_GetPointerProperty(wp, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
+    } else
+#endif
+#ifdef __ANDROID__
+    if (driver && !std::strcmp(driver, "android")) {
+        // g2-arm64: the SDLActivity surface (ANativeWindow*).
+        window_info.type = WindowSystemType::Android;
+        window_info.render_surface = SDL_GetPointerProperty(wp, SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, nullptr);
+    } else
+#endif
+    if (driver && !std::strcmp(driver, "x11")) {
+        window_info.type = WindowSystemType::X11;
+        window_info.display_connection = SDL_GetPointerProperty(wp, SDL_PROP_WINDOW_X11_DISPLAY_POINTER, nullptr);
+        window_info.render_surface = reinterpret_cast<void*>(SDL_GetNumberProperty(wp, SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0));
+    } else if (driver && !std::strcmp(driver, "wayland")) {
+        window_info.type = WindowSystemType::Wayland;
+        window_info.display_connection = SDL_GetPointerProperty(wp, SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER, nullptr);
+        window_info.render_surface = SDL_GetPointerProperty(wp, SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, nullptr);
+    } else {
+        UNREACHABLE_MSG("Unsupported SDL video driver {}", driver ? driver : "(none)");
+    }
+    int w = 0, h = 0;
+    SDL_GetWindowSizeInPixels(window, &w, &h);
+    width = w;
+    height = h;
+    LOG_INFO(Frontend, "Window {}x{} on {}", w, h, driver);
+    SDL_AddEventWatch(&WindowSDL::OnAppEvent, this); // g2-arm64
+}
+
+WindowSDL::~WindowSDL() {
+    SDL_DestroyWindow(window);
+}
+
+void WindowSDL::BeginTextInput(const std::string& initial, const std::string& prompt) {
+    std::scoped_lock lock{text_mutex};
+    text = initial;
+    text_prompt = prompt;
+    text_state = 0;
+    text_requested = true;
+}
+
+int WindowSDL::PollTextInput(std::string& out) {
+    std::scoped_lock lock{text_mutex};
+    out = text;
+    return text_state;
+}
+
+void WindowSDL::UpdateTextTitle() {
+    const std::string title = text_active ? base_title + " \u2014 " + text_prompt + ": " + text + "_  (Enter = OK, Esc = cancel)"
+                                          : base_title;
+    SDL_SetWindowTitle(window, title.c_str());
+    BbOverlay::SetTextEntry(text_active, text_prompt, text);
+}
+
+// g2-arm64: Android's app lifecycle. On the pause SDL queues these events, then blocks its event
+// pump (the window thread) until the resume; the presenter thread must stop presenting at once:
+// with the screen off the compositor stops taking buffers and an acquire would wait forever (the
+// game hung after the sleep button), and the window is destroyed under the surface.
+bool WindowSDL::OnAppEvent(void* userdata, SDL_Event* event) {
+    auto* self = static_cast<WindowSDL*>(userdata);
+    switch (event->type) {
+    case SDL_EVENT_DISPLAY_ORIENTATION:
+    case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
+        self->surface_revision.fetch_add(1,std::memory_order_release);
+#ifdef __ANDROID__
+        BbOverlay::TouchPadReset();
+#endif
+        break;
+    case SDL_EVENT_WILL_ENTER_BACKGROUND:
+    case SDL_EVENT_DID_ENTER_BACKGROUND:
+        if (!self->background.exchange(true, std::memory_order_acq_rel)) {
+            std::printf("Window: the app went to the background: presenting stops\n");
+            runtime_audio_background(1); // SDL pauses the audio device next
+        }
+        break;
+    case SDL_EVENT_WILL_ENTER_FOREGROUND:
+    case SDL_EVENT_DID_ENTER_FOREGROUND:
+        if (self->background.exchange(false, std::memory_order_acq_rel)) {
+            std::printf("Window: the app is back in the foreground\n");
+            runtime_audio_background(0);
+        }
+        break;
+    default:
+        break;
+    }
+    return true;
+}
+
+WindowSystemInfo WindowSDL::CurrentWindowInfo() const {
+    WindowSystemInfo info = window_info;
+#ifdef __ANDROID__
+    if (info.type == WindowSystemType::Android) {
+        info.render_surface = SDL_GetPointerProperty(
+            SDL_GetWindowProperties(window), SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, nullptr);
+    }
+#endif
+    return info;
+}
+
+bool WindowSDL::PollEvents() {
+    {
+        std::scoped_lock lock{text_mutex};
+        if (text_requested) { // SDL text input must be toggled from the window thread
+            text_requested = false;
+            text_active = true;
+            SDL_StartTextInput(window);
+            UpdateTextTitle();
+        }
+    }
+    if (!text_active) {
+        BbOverlay::UpdateTextInput(window);
+    }
+    // Mouse look holds the cursor in the window (relative mode) while the game has the focus;
+    // the settings menu, text entry and a held Left Alt give it back.
+    {
+        const bool* keys = SDL_GetKeyboardState(nullptr);
+        const bool want = mouse_look && window_focused && !text_active &&
+                          !BbOverlay::CapturesInput() && !(keys && keys[SDL_SCANCODE_LALT]);
+        if (want != mouse_captured) {
+            SDL_SetWindowRelativeMouseMode(window, want);
+            mouse_captured = want;
+            std::scoped_lock lock{mouse_mutex};
+            mouse_dx = mouse_dy = 0.0f;
+            mouse_buttons = 0;
+        }
+    }
+    SDL_Event event;
+    while (SDL_PollEvent(&event)) {
+        if (text_active && (event.type == SDL_EVENT_TEXT_INPUT || event.type == SDL_EVENT_KEY_DOWN)) {
+            std::scoped_lock lock{text_mutex};
+            if (event.type == SDL_EVENT_TEXT_INPUT) {
+                text += event.text.text;
+            } else if (event.key.key == SDLK_BACKSPACE && !text.empty()) {
+                size_t cut = text.size() - 1; // drop one UTF-8 code point
+                while (cut > 0 && (static_cast<unsigned char>(text[cut]) & 0xC0) == 0x80) --cut;
+                text.erase(cut);
+            } else if (event.key.key == SDLK_RETURN || event.key.key == SDLK_KP_ENTER || event.key.key == SDLK_ESCAPE) {
+                text_state = event.key.key == SDLK_ESCAPE ? 2 : 1;
+                text_active = false;
+                SDL_StopTextInput(window);
+            }
+            UpdateTextTitle();
+            continue;
+        }
+        // The controller finishes the text dialog too: Cross (A) accepts, Circle (B) cancels.
+        if (text_active && event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN &&
+            (event.gbutton.button == SDL_GAMEPAD_BUTTON_SOUTH ||
+             event.gbutton.button == SDL_GAMEPAD_BUTTON_EAST)) {
+            std::scoped_lock lock{text_mutex};
+            text_state = event.gbutton.button == SDL_GAMEPAD_BUTTON_SOUTH ? 1 : 2;
+            text_active = false;
+            SDL_StopTextInput(window);
+            UpdateTextTitle();
+            continue;
+        }
+        if (BbOverlay::HandleEvent(event)) {
+            continue;
+        }
+        switch (event.type) {
+        case SDL_EVENT_MOUSE_MOTION:
+            // g2-arm64: SDL makes mouse events from touches; fingers are the on-screen gamepad's
+            // (the left mouse button is R2 in the bindings: every touch fired).
+            if (event.motion.which == SDL_TOUCH_MOUSEID) {
+                break;
+            }
+            if (mouse_captured) {
+                std::scoped_lock lock{mouse_mutex};
+                mouse_dx += event.motion.xrel;
+                mouse_dy += event.motion.yrel;
+            }
+            break;
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        case SDL_EVENT_MOUSE_BUTTON_UP: {
+            if (event.button.which == SDL_TOUCH_MOUSEID) {
+                break; // g2-arm64: see SDL_EVENT_MOUSE_MOTION
+            }
+            std::scoped_lock lock{mouse_mutex};
+            if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && !BbOverlay::CapturesInput()) {
+                mouse_buttons |= MouseBit(event.button.button);
+            } else {
+                mouse_buttons &= ~MouseBit(event.button.button);
+            }
+            break;
+        }
+        case SDL_EVENT_MOUSE_WHEEL: {
+            std::scoped_lock lock{mouse_mutex};
+            const float y = event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -event.wheel.y : event.wheel.y;
+            mouse_wheel += y > 0 ? 1 : y < 0 ? -1 : 0;
+            break;
+        }
+        case SDL_EVENT_WINDOW_FOCUS_GAINED:
+            window_focused = true;
+            break;
+        case SDL_EVENT_WINDOW_FOCUS_LOST: {
+            window_focused = false;
+            std::scoped_lock lock{mouse_mutex};
+            mouse_buttons = 0;
+            break;
+        }
+        case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+        case SDL_EVENT_WINDOW_RESIZED: {
+            int w = 0, h = 0;
+            SDL_GetWindowSizeInPixels(window, &w, &h);
+            width = w;
+            height = h;
+            break;
+        }
+        case SDL_EVENT_QUIT:
+        case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+            is_open = false;
+            break;
+        default:
+            break;
+        }
+    }
+    return is_open;
+}
+
+} // namespace Frontend

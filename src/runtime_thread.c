@@ -1,0 +1,790 @@
+/* Guest threads on host pthreads. Each guest thread owns a FreeBSD-style TCB
+ * (variant II: static TLS below the TCB). The loader rewrites the eboot's
+ * `mov rax, fs:[0]` into `mov rax, gs:[0]`, so GS base = guest TCB while glibc
+ * keeps FS. Affinity is recorded, not enforced by a PS4 scheduler; priorities below the default
+ * become host nice values on Linux (apply_priority).
+ * Windows: GS is the TEB and cannot be moved. The guest TCB lives in a TLS slot of the TEB
+ * instead, and the loader rewrites the load to `mov rax, gs:[0x1480+8*slot]` (TlsSlots),
+ * the same 9-byte instruction with another displacement. */
+#define _GNU_SOURCE
+#include "runtime.h"
+#ifdef __ANDROID__
+#include "gpu/bbgpu.h"
+#endif
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <pthread.h>
+#include <sched.h>
+#include <setjmp.h>
+#include <errno.h>
+#include <unistd.h>
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <sys/syscall.h>
+#include <sys/mman.h>
+#include <sys/resource.h>
+#if defined(__x86_64__)
+#include <asm/prctl.h>
+#endif
+#endif
+#define ERR(n) ((int32_t)(UINT32_C(0x80020000)|(n)))
+#define ATTR_MAGIC UINT32_C(0x41545452)
+#define STACK_MARGIN (256*1024)
+#define MIN_STACK (64*1024)
+#define DEFAULT_STACK (1024*1024)
+#define DEFAULT_PRIO 700
+#define LOWEST_PRIO 767
+#define NICE_UNSET 100
+
+typedef void *(ABI *GuestEntry)(void *);
+typedef struct ThreadAttr {
+    uint32_t magic;
+    int detached, policy, prio, inherit;
+    uint64_t stack, guard, affinity;
+    struct ThreadAttr *next;
+} ThreadAttr;
+typedef struct GuestThread {
+    /* The PS4 pthread handle begins with its 64-bit thread ID. The TCB is separate. */
+    int64_t guest_id;
+    uint64_t *tcb;
+    unsigned char *tls_block;
+    pthread_t host;
+    GuestEntry entry;
+    void *argument, *result;
+    ThreadAttr attr;
+    char name[32];
+    int detached, finished, joined, host_owned, exiting;
+#ifdef _WIN32
+    bb_jmp_buf exit_jump; /* no SEH unwinding through guest frames */
+#else
+    jmp_buf exit_jump;
+#endif
+    void *guest_stack_top; /* ARM64: guest stack of this thread (host stacks are separate) */
+    int tid, nice; /* g2-arm64: host thread id once running, nice value set for it */
+    struct GuestThread *next;
+} GuestThread;
+
+static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
+static ThreadAttr *attributes;
+static GuestThread *threads;
+static int32_t next_guest_id=1;
+static _Thread_local GuestThread *current;
+static _Thread_local int32_t guest_errno;
+static uintptr_t guest_thread_dtors;
+static uintptr_t guest_thread_atexit_count;
+static uintptr_t guest_thread_atexit_report;
+static void apply_affinity(GuestThread *t,int current_thread);
+static void apply_name_nice(GuestThread *t);
+static void apply_priority(GuestThread *t);
+static const unsigned char *tls_template;
+static uint64_t tls_filesz, tls_memsz, tls_align=16;
+static size_t created, joined_count, exited;
+static int base_nice; /* g2-arm64: the main thread's nice value (apply_priority) */
+
+void runtime_set_main_tls(const void *data,uint64_t filesz,uint64_t memsz,uint64_t align) {
+    tls_template=data; tls_filesz=filesz; tls_memsz=memsz; tls_align=align ? align : 16;
+}
+static uint64_t tls_offset(void) { return (tls_memsz+tls_align-1)&~(tls_align-1); }
+#ifdef _WIN32
+/* TEB TlsSlots[64] start at gs:0x1480; slots 64+ live elsewhere and cannot be used. */
+static DWORD tls_slot=TLS_OUT_OF_INDEXES;
+uint32_t runtime_thread_tcb_offset(void) {
+    if (tls_slot==TLS_OUT_OF_INDEXES) {
+        tls_slot=TlsAlloc();
+        if (tls_slot>=64) { fprintf(stderr,"STOP: no TEB TLS slot below 64 (got %lu)\n",tls_slot); exit(21); }
+    }
+    return 0x1480+8*(uint32_t)tls_slot;
+}
+static void set_gs(void *base) {
+    runtime_thread_tcb_offset();
+    if (!TlsSetValue(tls_slot,base)) { fprintf(stderr,"STOP: TlsSetValue failed (%lu)\n",GetLastError()); exit(21); }
+}
+#else
+static void set_gs(void *base) {
+#if defined(__x86_64__)
+    if (syscall(SYS_arch_prctl,ARCH_SET_GS,(unsigned long)base)) { perror("STOP: arch_prctl(ARCH_SET_GS)"); exit(21); }
+#else
+    guest_set_gs_base((uint64_t)(uintptr_t)base); /* GS base of this thread's guest context */
+#endif
+}
+#endif
+/* Build TCB/static TLS for the calling host thread and point GS at it. */
+static void attach(GuestThread *t) {
+    if (tls_filesz) memcpy(t->tls_block,tls_template,tls_filesz);
+    uint64_t *tcb=t->tcb;
+    static uint64_t dtv[3];
+    tcb[0]=(uint64_t)(uintptr_t)tcb;         /* tcb_self */
+    tcb[1]=(uint64_t)(uintptr_t)dtv;         /* tcb_dtv (static module only) */
+    tcb[2]=(uint64_t)(uintptr_t)t;           /* tcb_thread */
+    set_gs(tcb);
+    current=t;
+}
+static GuestThread *new_thread(void) {
+    const size_t align=tls_align>64 ? tls_align : 64;
+    const size_t block_offset=(sizeof(GuestThread)+align-1)&~(align-1);
+    const size_t tcb_offset=block_offset+tls_offset();
+    /* The guest stores pthread_self() in the low bits of its lock owner word.
+       Android malloc pointers can already have bits set that guest code uses as flags.
+       Use the same untagged guest address space as the stacks for the record and TLS. */
+    GuestThread *t=runtime_low_map(tcb_offset+256,PROT_READ|PROT_WRITE);
+    if (!t) return NULL;
+    t->tls_block=(unsigned char *)t+block_offset;
+    t->tcb=(uint64_t *)((unsigned char *)t+tcb_offset);
+    t->guest_id=__atomic_add_fetch(&next_guest_id,1,__ATOMIC_RELAXED);
+    t->attr=(ThreadAttr){.magic=ATTR_MAGIC,.policy=1,.prio=DEFAULT_PRIO,.stack=DEFAULT_STACK,.affinity=0x7f};
+    t->nice=NICE_UNSET;
+    return t;
+}
+static void publish(GuestThread *t) {
+    pthread_mutex_lock(&lock); t->next=threads; threads=t; pthread_mutex_unlock(&lock);
+}
+/* Host threads that call into guest code without being created by the guest
+ * (the main thread, test threads) get a record on first use. */
+GuestThread *runtime_thread_current(void) {
+    if (current) return current;
+    GuestThread *t=new_thread();
+    if (!t) { fputs("Cannot allocate guest thread\n",stderr); exit(1); }
+    t->host=pthread_self(); t->host_owned=1;
+    snprintf(t->name,sizeof(t->name),"host");
+    attach(t); publish(t);
+    return t;
+}
+/* Host threads that call guest code (HLE decoders invoking guest callbacks) need
+ * a TCB/TLS like guest threads; the record lives until process exit. */
+void runtime_thread_attach_host(const char *name) {
+    GuestThread *t=runtime_thread_current();
+    snprintf(t->name,sizeof(t->name),"%s",name ? name : "host");
+}
+void runtime_thread_attach_main(void) {
+    GuestThread *t=runtime_thread_current();
+    snprintf(t->name,sizeof(t->name),"main");
+#if defined(__linux__)
+    errno=0;
+    int n=getpriority(PRIO_PROCESS,0);
+    if (!errno) base_nice=n;
+#endif
+}
+static GuestThread *find_thread(void *handle) {
+    GuestThread *found=NULL;
+    pthread_mutex_lock(&lock);
+    for (GuestThread *t=threads;t;t=t->next) if (t==handle) { found=t; break; }
+    pthread_mutex_unlock(&lock);
+    return found;
+}
+static ThreadAttr *find_attr(ThreadAttr **slot) {
+    if (!slot || !*slot) return NULL;
+    ThreadAttr *found=NULL;
+    pthread_mutex_lock(&lock);
+    for (ThreadAttr *a=attributes;a;a=a->next) if (a==*slot && a->magic==ATTR_MAGIC) { found=a; break; }
+    pthread_mutex_unlock(&lock);
+    return found;
+}
+
+ABI void *runtime_guest_thread_self(void) { return runtime_thread_current(); }
+/* scePthreadGetthreadid: a small unique number per thread (Uncharted 3 tags its job workers). */
+static ABI int32_t thread_get_id(void) {
+    return (int32_t)runtime_thread_current()->guest_id;
+}
+int runtime_thread_priority(void) {
+    GuestThread *t=runtime_thread_current();
+    pthread_mutex_lock(&lock);
+    const int priority=t->attr.prio;
+    pthread_mutex_unlock(&lock);
+    return priority;
+}
+static ABI int32_t *guest_error(void) { return &guest_errno; }
+int32_t *runtime_errno(void) { return &guest_errno; }
+static ABI void thread_set_dtors(uintptr_t callback) {
+    __atomic_store_n(&guest_thread_dtors, callback, __ATOMIC_RELEASE);
+}
+/* libc registers these callbacks for the runtime linker's unload path. */
+static ABI void thread_set_atexit_count(uintptr_t callback) {
+    __atomic_store_n(&guest_thread_atexit_count, callback, __ATOMIC_RELEASE);
+}
+static ABI void thread_set_atexit_report(uintptr_t callback) {
+    __atomic_store_n(&guest_thread_atexit_report, callback, __ATOMIC_RELEASE);
+}
+
+static ABI int32_t attr_init(ThreadAttr **out) {
+    if (!out) return ERR(22);
+    ThreadAttr *a=calloc(1,sizeof(*a));
+    if (!a) return ERR(12);
+    *a=(ThreadAttr){.magic=ATTR_MAGIC,.policy=1,.prio=DEFAULT_PRIO,.inherit=4,.stack=DEFAULT_STACK,.guard=4096,.affinity=0x7f};
+    pthread_mutex_lock(&lock); a->next=attributes; attributes=a; pthread_mutex_unlock(&lock);
+    *out=a; return 0;
+}
+static ABI int32_t attr_destroy(ThreadAttr **slot) {
+    ThreadAttr *a=find_attr(slot);
+    if (!a) return ERR(22);
+    pthread_mutex_lock(&lock);
+    ThreadAttr **link=&attributes;
+    while (*link!=a) link=&(*link)->next;
+    *link=a->next; a->magic=0;
+    pthread_mutex_unlock(&lock);
+    free(a); *slot=NULL; return 0;
+}
+static ABI int32_t attr_get(void *thread,ThreadAttr **out) {
+    ThreadAttr *a=find_attr(out);
+    if (!a || !thread) return ERR(22);
+    GuestThread *t=find_thread(thread);
+    if (!t) return ERR(3);
+    pthread_mutex_lock(&lock);
+    ThreadAttr *next=a->next;
+    *a=t->attr; a->magic=ATTR_MAGIC; a->next=next;
+    a->detached=t->detached;
+    pthread_mutex_unlock(&lock);
+    return 0;
+}
+static ABI int32_t attr_set_stack(ThreadAttr **slot,uint64_t size) {
+    ThreadAttr *a=find_attr(slot);
+    if (!a || size<16384) return ERR(22);
+    a->stack=size; return 0;
+}
+static ABI int32_t attr_get_stack(ThreadAttr **slot,uint64_t *size) {
+    ThreadAttr *a=find_attr(slot);
+    if (!a || !size) return ERR(22);
+    *size=a->stack; return 0;
+}
+static ABI int32_t attr_set_detach(ThreadAttr **slot,int state) {
+    ThreadAttr *a=find_attr(slot);
+    if (!a || (state!=0 && state!=1)) return ERR(22);
+    a->detached=state; return 0;
+}
+static ABI int32_t attr_get_detach(ThreadAttr **slot,int *state) {
+    ThreadAttr *a=find_attr(slot);
+    if (!a || !state) return ERR(22);
+    *state=a->detached; return 0;
+}
+static ABI int32_t attr_set_policy(ThreadAttr **slot,int policy) {
+    ThreadAttr *a=find_attr(slot);
+    if (!a || policy<1 || policy>3) return ERR(22);
+    a->policy=policy; return 0;
+}
+static ABI int32_t attr_set_inherit(ThreadAttr **slot,int inherit) {
+    ThreadAttr *a=find_attr(slot);
+    if (!a) return ERR(22);
+    if (inherit!=0 && inherit!=4) return ERR(45);
+    a->inherit=inherit; return 0;
+}
+static ABI int32_t attr_set_param(ThreadAttr **slot,const int *param) {
+    ThreadAttr *a=find_attr(slot);
+    if (!a || !param) return ERR(22);
+    a->prio=*param; return 0;
+}
+static ABI int32_t attr_get_param(ThreadAttr **slot,int *param) {
+    ThreadAttr *a=find_attr(slot);
+    if (!a || !param) return ERR(22);
+    *param=a->prio; return 0;
+}
+static ABI int32_t attr_set_affinity(ThreadAttr **slot,uint64_t mask) {
+    ThreadAttr *a=find_attr(slot);
+    if (!a) return ERR(22);
+    a->affinity=mask; return 0;
+}
+static ABI int32_t attr_affinity(ThreadAttr **slot,uint64_t *mask) {
+    ThreadAttr *a=find_attr(slot);
+    if (!a || !mask) return ERR(22);
+    *mask=a->affinity; return 0;
+}
+static ABI int32_t attr_set_guard(ThreadAttr **slot,uint64_t size) {
+    ThreadAttr *a=find_attr(slot);
+    if (!a) return ERR(22);
+    a->guard=size; return 0;
+}
+
+/* Linux thread names hold 15 characters; longer ones would be rejected. */
+static void set_host_name(const char *name) {
+    char host[16]={0};
+    memcpy(host,name,strnlen(name,sizeof(host)-1));
+    pthread_setname_np(pthread_self(),host);
+#ifdef __ANDROID__
+    bbgpu_adpf_thread_named(host);
+#endif
+}
+#ifdef _WIN32
+#define exit_setjmp(t) bb_setjmp((t)->exit_jump)
+#define exit_longjmp(t) bb_longjmp((t)->exit_jump,1)
+#else
+#define exit_setjmp(t) setjmp((t)->exit_jump)
+#define exit_longjmp(t) longjmp((t)->exit_jump,1)
+#endif
+/* Guest threads start with the PS4's FPU state: MXCSR 0x9fc0 (the value sceFiber uses for a fresh
+ * FPU state: flush to zero, denormals are zero) and the x87 control word 0x037f. The game's
+ * fibers already ran with it while its threads used the host's 0x1f80, so the same physics job
+ * could compute differently depending on where it ran (U2's floating NPCs, issue #33).
+ * BB_GUEST_MXCSR=<hex> picks another value; BB_GUEST_MXCSR=1f80 is the old host default. */
+void runtime_set_guest_fpu(void) {
+    static unsigned value=0x9fc0;
+    static int once;
+    if (!once) {
+        const char *env=getenv("BB_GUEST_MXCSR");
+        if (env) value=(unsigned)strtoul(env,NULL,16);
+        once=1;
+    }
+    if (!value) return;
+#if defined(__x86_64__)
+    uint32_t mxcsr=value;
+    uint16_t fpucw=0x037f;
+    __asm__ volatile("ldmxcsr %0" : : "m"(mxcsr));
+    __asm__ volatile("fldcw %0" : : "m"(fpucw));
+#else
+    /* TODO(g2-arm64): MXCSR 0x9fc0 / FCW 0x037f in the guest context (guest_cpu). */
+#endif
+}
+#ifdef __linux__
+#include "er_cpu7.h"
+#endif
+static void *host_start(void *p) {
+    GuestThread *t=p;
+#if !defined(__x86_64__)
+    guest_set_stack(t->guest_stack_top);
+#endif
+    attach(t);
+    set_host_name(t->name);
+    runtime_set_guest_fpu();
+    if (t->attr.affinity!=0x7f) apply_affinity(t,1);
+#if defined(__linux__)
+    /* g2-arm64: also undoes the nice value a new thread inherits from its creator. */
+    pthread_mutex_lock(&lock); t->tid=(int)syscall(SYS_gettid); pthread_mutex_unlock(&lock);
+    apply_priority(t);
+    apply_name_nice(t);
+    pthread_mutex_lock(&lock);
+    er_register(t,t->tid,t->name);
+    pthread_mutex_unlock(&lock);
+    const char *audit = getenv("BB_CPU_THREAD_MAP");
+    if (audit && audit[0]=='1' && audit[1]==0) {
+        char label[sizeof(t->name)];
+        pthread_mutex_lock(&lock);
+        memcpy(label, t->name, sizeof(label));
+        pthread_mutex_unlock(&lock);
+        label[sizeof(label)-1]=0;
+        printf("GuestMap start tid=%ld cpu=%d name=%.31s\n",
+               (long)syscall(SYS_gettid), sched_getcpu(), label);
+    }
+#endif
+    if (!exit_setjmp(t)) t->result=(void *)(uintptr_t)GUEST_CALL(t->entry,(uint64_t)(uintptr_t)t->argument);
+    t->exiting=1;
+    const uintptr_t dtors=__atomic_load_n(&guest_thread_dtors,__ATOMIC_ACQUIRE);
+    if (dtors) GUEST_CALL0(dtors);
+    runtime_thread_keys_cleanup();
+#ifdef __linux__
+    er_remove(t,1);
+#endif
+    pthread_mutex_lock(&lock); t->finished=1; ++exited; pthread_mutex_unlock(&lock);
+    return t->result;
+}
+static int32_t create(GuestThread **out,ThreadAttr **attr_slot,GuestEntry entry,void *argument,const char *name) {
+    if (!out || !entry) return ERR(22);
+    ThreadAttr *a=NULL;
+    if (attr_slot && !(a=find_attr(attr_slot))) return ERR(22);
+    GuestThread *t=new_thread();
+    if (!t) return ERR(12);
+    if (a) { t->attr=*a; t->attr.next=NULL; }
+    const int initial_prio=t->attr.prio;
+    t->entry=entry; t->argument=argument; t->detached=t->attr.detached;
+    snprintf(t->name,sizeof(t->name),"%s",name ? name : "guest");
+    pthread_attr_t host;
+    pthread_attr_init(&host);
+    uint64_t stack=t->attr.stack<MIN_STACK ? MIN_STACK : t->attr.stack;
+    /* Stacks below 1 TiB as on PS4; guest code may pack stack addresses. */
+    size_t stack_bytes=(size_t)stack+STACK_MARGIN;
+#ifdef _WIN32
+    /* Windows places the stack itself (low: no high-entropy ASLR) and commits all of it:
+     * guest code has no stack probes and would step over the guard page. */
+    pthread_attr_setstacksize(&host,stack_bytes);
+#else
+    void *stack_memory=runtime_low_map(stack_bytes,PROT_READ|PROT_WRITE);
+#if defined(__x86_64__)
+    if (stack_memory) pthread_attr_setstack(&host,stack_memory,stack_bytes);
+    else pthread_attr_setstacksize(&host,stack_bytes);
+#else
+    /* ARM64: the low mapping is the guest stack (guest_set_stack); the host thread keeps its own. */
+    if (!stack_memory) { fprintf(stderr,"STOP: cannot map a guest stack\n"); exit(21); }
+    t->guest_stack_top=(unsigned char *)stack_memory+stack_bytes;
+#endif
+#endif
+    publish(t);
+    /* Publish the handle before the thread can run and inspect itself. */
+    *out=t;
+    int e=pthread_create(&t->host,&host,host_start,t);
+    pthread_attr_destroy(&host);
+    if (e) { fprintf(stderr,"STOP: host pthread_create failed: %d\n",e); exit(21); }
+    if (t->detached) pthread_detach(t->host);
+    pthread_mutex_lock(&lock); ++created; pthread_mutex_unlock(&lock);
+    printf("Runtime: guest thread '%s' created (stack=%llu, prio=%d)\n",t->name,(unsigned long long)stack,initial_prio);
+    return 0;
+}
+static ABI int32_t thread_create(GuestThread **out,ThreadAttr **attr,GuestEntry entry,void *argument,const char *name) {
+    return create(out,attr,entry,argument,name);
+}
+static ABI int32_t thread_join(GuestThread *t,void **result) {
+    if (!find_thread(t) || t->host_owned) return ERR(3);
+    if (t==current) return ERR(11);
+    if (t->detached || t->joined) return ERR(22);
+    t->joined=1;
+    void *value=NULL;
+    int e=pthread_join(t->host,&value);
+    if (e) { fprintf(stderr,"STOP: host pthread_join failed: %d\n",e); exit(21); }
+    if (result) *result=t->result;
+    pthread_mutex_lock(&lock); ++joined_count; pthread_mutex_unlock(&lock);
+    return 0;
+}
+static ABI int32_t thread_detach(GuestThread *t) {
+    if (!find_thread(t)) return ERR(3);
+    if (t->detached) return ERR(22);
+    t->detached=1;
+    if (!t->host_owned) pthread_detach(t->host);
+    return 0;
+}
+static ABI __attribute__((noreturn)) void thread_exit(void *value) {
+    GuestThread *t=runtime_thread_current();
+    if (t->host_owned) { fputs("STOP: pthread_exit on host-owned/main thread\n",stderr); exit(21); }
+    if (t->exiting) { fputs("STOP: pthread_exit from a thread destructor\n",stderr); exit(21); }
+    t->result=value;
+    /* No host unwinder: guest frames have no registered FDEs. */
+    exit_longjmp(t);
+}
+static ABI int32_t thread_yield(void) { sched_yield(); return 0; }
+static ABI int32_t thread_get_prio(GuestThread *t,int *prio) {
+    if (!find_thread(t)) return ERR(3);
+    if (!prio) return ERR(22);
+    pthread_mutex_lock(&lock);
+    *prio=t->attr.prio;
+    pthread_mutex_unlock(&lock);
+    return 0;
+}
+static ABI int32_t thread_set_prio(GuestThread *t,int prio) {
+    if (!find_thread(t)) return ERR(3);
+    pthread_mutex_lock(&lock);
+    t->attr.prio=prio;
+    pthread_mutex_unlock(&lock);
+    apply_priority(t);
+    return 0;
+}
+static ABI int32_t thread_get_sched(GuestThread *t,int *policy,int *prio) {
+    if (!policy || !prio) return ERR(22);
+    if (!find_thread(t)) return ERR(3);
+    pthread_mutex_lock(&lock);
+    const int32_t result=t->finished ? ERR(3) : 0;
+    if (!result) {
+        *policy=t->attr.policy;
+        *prio=t->attr.prio;
+    }
+    pthread_mutex_unlock(&lock);
+    return result;
+}
+static ABI int32_t thread_set_sched(GuestThread *t,int policy,const int *prio) {
+    if (!t || !prio || policy<1 || policy>3) return ERR(22);
+    if (!find_thread(t)) return ERR(3);
+    pthread_mutex_lock(&lock);
+    const int32_t result=t->finished ? ERR(3) : 0;
+    if (!result) {
+        t->attr.policy=policy;
+        t->attr.prio=*prio;
+    }
+    pthread_mutex_unlock(&lock);
+    if (!result) apply_priority(t);
+    return result;
+}
+/* g2-arm64: PS4 priorities below the default (701..767, 767 the lowest) as host nice values, linear
+ * from the main thread's nice (Android: -4, SDL's THREAD_PRIORITY_DISPLAY, which all threads
+ * inherit) up to BB_THREAD_NICE at 767; the default and higher priorities keep the main thread's.
+ * Uncharted's job workers wait for work spinning at 767 (PS4 gives the core to any other thread
+ * first); at equal host priority they took the cores from the port's GPU threads, which then
+ * waited 14-40% of the time for a core (BB_THREAD_NICE=19: U2 museum 28 -> 34 FPS). Off by
+ * default (0) while a crash of U2's job @0x779950 seen with it is not understood. */
+static int nice_lowest(void) {
+    static int value=-1;
+    if (value<0) {
+        const char *env=getenv("BB_THREAD_NICE");
+        int n=env ? atoi(env) : 0;
+        value=n<0 ? 0 : n>19 ? 19 : n;
+    }
+    return value;
+}
+static void apply_priority(GuestThread *t) {
+#if defined(__linux__)
+    int lowest=nice_lowest();
+    if (!lowest) return;
+    pthread_mutex_lock(&lock);
+    int prio=t->attr.prio, old=t->nice;
+    if (lowest<base_nice) lowest=base_nice;
+    int nice=prio<=DEFAULT_PRIO ? base_nice : prio>=LOWEST_PRIO ? lowest
+            : base_nice+((prio-DEFAULT_PRIO)*(lowest-base_nice)+33)/(LOWEST_PRIO-DEFAULT_PRIO);
+    int changed=t->tid && nice!=old, failed=0;
+    if (changed && setpriority(PRIO_PROCESS,(id_t)t->tid,nice)) failed=errno;
+    else if (changed) t->nice=nice;
+    pthread_mutex_unlock(&lock);
+    if (failed) fprintf(stderr,"Runtime: thread '%s' (prio %d): setpriority(%d) failed: %s\n",t->name,prio,nice,strerror(failed));
+    else if (changed && (nice!=base_nice || (old!=NICE_UNSET && old!=base_nice)))
+        printf("Runtime: thread '%s' (prio %d) at nice %d\n",t->name,prio,nice);
+#else
+    (void)t;
+#endif
+}
+/* g2-arm64: BB_NICE=<name prefix>:<nice>,...: the threads whose names start with a prefix (the first
+ * that matches) at that nice value, over the mapping above - for experiments (U3's job workers above
+ * the port's GPU threads, which all inherit the main thread's -4). */
+static void apply_name_nice(GuestThread *t) {
+#if defined(__linux__)
+    const char *env=getenv("BB_NICE");
+    if (!env || !*env) return;
+    for (const char *p=env; *p;) {
+        const char *end=strchr(p,','), *colon=strchr(p,':');
+        if (!end) end=p+strlen(p);
+        if (colon && colon<end && !strncmp(t->name,p,(size_t)(colon-p))) {
+            const int nice=atoi(colon+1);
+            pthread_mutex_lock(&lock);
+            const int failed=setpriority(PRIO_PROCESS,(id_t)t->tid,nice) ? errno : 0;
+            if (!failed) t->nice=nice;
+            pthread_mutex_unlock(&lock);
+            if (failed) fprintf(stderr,"Runtime: thread '%s': setpriority(%d) failed: %s\n",t->name,nice,strerror(failed));
+            else printf("Runtime: thread '%s' at nice %d (BB_NICE)\n",t->name,nice);
+            return;
+        }
+        p=*end ? end+1 : end;
+    }
+#else
+    (void)t;
+#endif
+}
+/* A new thread inherits its creator's nice value: AAudio's callback thread, started when a job
+ * worker opened an audio port, ran at nice 19. Returns whether the calling thread's was changed. */
+int runtime_thread_system_priority_begin(void) {
+#if defined(__linux__)
+    GuestThread *t=current;
+    if (!t || !nice_lowest()) return 0;
+    pthread_mutex_lock(&lock);
+    int changed=t->tid && t->nice!=NICE_UNSET && t->nice!=base_nice && !setpriority(PRIO_PROCESS,(id_t)t->tid,base_nice);
+    pthread_mutex_unlock(&lock);
+    return changed;
+#else
+    return 0;
+#endif
+}
+void runtime_thread_system_priority_end(int changed) {
+#if defined(__linux__)
+    if (!changed) return;
+    GuestThread *t=current;
+    pthread_mutex_lock(&lock);
+    setpriority(PRIO_PROCESS,(id_t)t->tid,t->nice); /* the latest value, scePthreadSetprio may have come between */
+    pthread_mutex_unlock(&lock);
+#else
+    (void)changed;
+#endif
+}
+/* BB_AFFINITY=1: the guest's core masks are applied, PS4 core i on host logical processor 2*i
+ * (one per physical core where SMT pairs neighbour). Off by default: the PS4 scheduler's
+ * guarantees (threads on one core never run at once) are not otherwise reproduced. */
+static int affinity_enabled(void) {
+    static int value=-1;
+    if (value<0) { const char *env=getenv("BB_AFFINITY"); value=env && env[0]=='1'; }
+    return value;
+}
+#if defined(__linux__) && !defined(_WIN32)
+static uint64_t affinity_map[7]; /* host CPUs (bits) of each PS4 core */
+static int affinity_mapped;
+/* BB_AFFINITY_THREADS=<prefix>,<prefix>,-<prefix>...: the threads whose names start with a listed
+ * prefix (all if only exclusions are listed), minus those starting with a "-" prefix. */
+static const char *affinity_threads;
+static int affinity_selected(const char *name) {
+    if (!affinity_threads) return 1;
+    int any_positive=0, positive=0;
+    for (const char *p=affinity_threads; *p;) {
+        const char *end=strchr(p,',');
+        size_t n=end ? (size_t)(end-p) : strlen(p);
+        int exclude=*p=='-';
+        const char *prefix=p+exclude;
+        size_t len=n-(size_t)exclude;
+        if (len) {
+            int match=!strncmp(name,prefix,len);
+            if (exclude && match) return 0;
+            if (!exclude) { any_positive=1; positive|=match; }
+        }
+        p+=n+(end ? 1 : 0);
+    }
+    return any_positive ? positive : 1;
+}
+static pthread_once_t affinity_map_once=PTHREAD_ONCE_INIT;
+static void parse_affinity_map(void) {
+    affinity_threads=getenv("BB_AFFINITY_THREADS");
+    if (affinity_threads && !*affinity_threads) affinity_threads=NULL;
+    /* an entry per PS4 core: a host CPU, a range "a-b", or several joined by "+" ("0+3-7") */
+    const char *p=getenv("BB_AFFINITY_MAP");
+    for (int i=0;p && *p && i<7;++i) {
+        uint64_t cpus=0;
+        for (;;) {
+            char *end;
+            const long first=strtol(p,&end,10);
+            long last=first;
+            if (end==p || first<0 || first>=64) return;
+            if (*end=='-') {
+                p=end+1; last=strtol(p,&end,10);
+                if (end==p || last<first || last>=64) return;
+            }
+            for (long cpu=first;cpu<=last;++cpu) cpus|=1ull<<cpu;
+            p=end;
+            if (*p!='+') break;
+            ++p;
+        }
+        affinity_map[i]=cpus; affinity_mapped=1;
+        if (*p!=',') break;
+        ++p;
+    }
+}
+#endif
+static void apply_affinity(GuestThread *t,int current_thread) {
+#ifdef _WIN32
+    if (!affinity_enabled()) return;
+    DWORD_PTR host=0;
+    for (int i=0;i<7;++i) if (t->attr.affinity>>i&1) host|=(DWORD_PTR)1<<(2*i);
+    if (!host) return;
+    HANDLE handle=current_thread ? GetCurrentThread() : (HANDLE)pthread_gethandle(t->host);
+    DWORD_PTR previous=handle ? SetThreadAffinityMask(handle,host) : 0;
+    printf("Runtime: thread '%s' on PS4 cores 0x%llx (host mask 0x%llx)%s\n",t->name,
+           (unsigned long long)t->attr.affinity,(unsigned long long)host,previous ? "" : " failed");
+#elif defined(__linux__)
+    /* g2-arm64: BB_AFFINITY_MAP=<host CPUs of PS4 core 0>,...,<core 6>: the guest's core masks on
+     * those host CPUs (sched_setaffinity); BB_AFFINITY_THREADS (name prefixes, "-" excludes)
+     * limits it to some threads. Without a map the masks are only logged: the game's own
+     * placement, to choose a map from (the port's GPU threads have BB_RENDER_CPUS). */
+    pthread_once(&affinity_map_once,parse_affinity_map);
+    char cpus[64]=""; size_t used=0;
+    cpu_set_t set; CPU_ZERO(&set);
+    for (int i=0;i<7;++i)
+        if (t->attr.affinity>>i&1)
+            for (int cpu=0;cpu<64;++cpu)
+                if (affinity_map[i]>>cpu&1 && !CPU_ISSET(cpu,&set)) {
+                    CPU_SET(cpu,&set);
+                    used+=(size_t)snprintf(cpus+used,sizeof(cpus)-used,"%s%d",used ? "," : "",cpu);
+                    if (used>=sizeof(cpus)) used=sizeof(cpus)-1;
+                }
+    if (!affinity_mapped || !CPU_COUNT(&set) ||
+        !affinity_selected(t->name)) {
+        static int logged; /* the loaders come and go (U3: ~120 DCLoader threads in 3 min) */
+        if (__atomic_fetch_add(&logged,1,__ATOMIC_RELAXED)<64)
+            printf("Runtime: thread '%s' asks for PS4 cores 0x%llx (not applied)\n",t->name,(unsigned long long)t->attr.affinity);
+        return;
+    }
+    const pid_t tid=current_thread ? 0 : (pid_t)t->tid;
+    if (!current_thread && !tid) return; /* not running yet: host_start applies it */
+    const int failed=sched_setaffinity(tid,sizeof(set),&set) ? errno : 0;
+    printf("Runtime: thread '%s' on PS4 cores 0x%llx: host CPUs %s%s\n",t->name,(unsigned long long)t->attr.affinity,
+           cpus,failed ? " (failed)" : "");
+#else
+    (void)t; (void)current_thread;
+#endif
+}
+static ABI int32_t thread_set_affinity(GuestThread *t,uint64_t mask) {
+    if (!find_thread(t)) return ERR(3);
+#ifdef __linux__
+    er_remove(t,0);
+#endif
+    t->attr.affinity=mask;
+    apply_affinity(t,t==current);
+    return 0;
+}
+static ABI int32_t thread_get_affinity(GuestThread *t,uint64_t *mask) {
+    if (!find_thread(t)) return ERR(3);
+    if (!mask) return ERR(22);
+    *mask=t->attr.affinity; return 0;
+}
+static ABI int32_t thread_rename(GuestThread *t,const char *name) {
+    if (!find_thread(t)) return ERR(3);
+    if (!name) return ERR(22);
+    char local[sizeof(t->name)];
+    snprintf(local,sizeof(local),"%s",name);
+    pthread_mutex_lock(&lock);
+#ifdef __linux__
+    if (strcmp(t->name,local)) er_remove(t,0);
+#endif
+    memcpy(t->name,local,strlen(local)+1);
+    pthread_mutex_unlock(&lock);
+    if (t==current) set_host_name(local);
+    return 0;
+}
+static ABI int32_t thread_get_name(GuestThread *t,char *name) {
+    if (!find_thread(t)) return ERR(3);
+    if (!name) return ERR(22);
+    pthread_mutex_lock(&lock);
+    memcpy(name,t->name,strlen(t->name)+1);
+    pthread_mutex_unlock(&lock);
+    return 0;
+}
+static ABI int32_t thread_equal(GuestThread *a,GuestThread *b) { return a==b; }
+
+/* POSIX (libScePosix) variants return positive errno values. */
+static int32_t posix(int32_t r) { return r ? (int32_t)((uint32_t)r&0xffff) : 0; }
+static ABI int32_t posix_attr_init(ThreadAttr **a) { return posix(attr_init(a)); }
+static ABI int32_t posix_attr_destroy(ThreadAttr **a) { return posix(attr_destroy(a)); }
+static ABI int32_t posix_attr_set_detach(ThreadAttr **a,int s) { return posix(attr_set_detach(a,s)); }
+static ABI int32_t posix_attr_set_stack(ThreadAttr **a,uint64_t s) { return posix(attr_set_stack(a,s)); }
+static ABI int32_t posix_attr_set_inherit(ThreadAttr **a,int inherit) { return posix(attr_set_inherit(a,inherit)); }
+static ABI int32_t posix_attr_set_param(ThreadAttr **a,const int *p) { return posix(attr_set_param(a,p)); }
+static ABI int32_t posix_create(GuestThread **t,ThreadAttr **a,GuestEntry e,void *arg) { return posix(create(t,a,e,arg,"posix")); }
+static ABI int32_t posix_create_name(GuestThread **t,ThreadAttr **a,GuestEntry e,void *arg,const char *name) { return posix(create(t,a,e,arg,name)); }
+static ABI int32_t posix_join(GuestThread *t,void **r) { return posix(thread_join(t,r)); }
+static ABI int32_t posix_get_sched(GuestThread *t,int *policy,int *prio) { return posix(thread_get_sched(t,policy,prio)); }
+static ABI int32_t posix_set_sched(GuestThread *t,int policy,const int *prio) { return posix(thread_set_sched(t,policy,prio)); }
+static ABI int32_t posix_set_prio(GuestThread *t,int prio) { return posix(thread_set_prio(t,prio)); }
+
+/* Co-op: guest threads started by host libraries (NP matching/signaling threads call the
+ * game's callbacks). Both return 0 or a positive errno value. */
+int32_t runtime_thread_spawn(void **out,void *(ABI *entry)(void *),void *argument,uint64_t stack,const char *name) {
+    ThreadAttr *attr=NULL;
+    int32_t r=attr_init(&attr);
+    if (!r && stack) r=attr_set_stack(&attr,stack);
+    if (!r) r=create((GuestThread **)out,&attr,entry,argument,name);
+    if (attr) attr_destroy(&attr);
+    return posix(r);
+}
+int32_t runtime_thread_join_spawned(void *thread,void **result) {
+    return posix(thread_join(thread,result));
+}
+
+uintptr_t runtime_thread_resolve(const char *name) {
+    static const struct { const char *nid; void *fn; } table[]={
+        {"aI+OeCz8xrQ#p#J",runtime_guest_thread_self}, {"EotR8a3ASf4#I#J",runtime_guest_thread_self},
+        {"EI-5-jlq2dE#p#J",thread_get_id},
+        {"rNhWz+lvOMU#p#J",thread_set_dtors},
+        {"pB-yGZ2nQ9o#p#J",thread_set_atexit_count},
+        {"WhCc1w3EhSI#p#J",thread_set_atexit_report},
+        {"9BcDykPmo1I#p#J",guest_error},
+        {"nsYoNRywwNg#p#J",attr_init}, {"62KCwEMmzcM#p#J",attr_destroy},
+        {"x1X76arYMxU#p#J",attr_get}, {"8+s5BzZjxSg#p#J",attr_affinity},
+        {"UTXzJbWhhTE#p#J",attr_set_stack}, {"-Wreprtu0Qs#p#J",attr_set_detach},
+        {"4+h9EzwKF4I#p#J",attr_set_policy}, {"DzES9hQF4f4#p#J",attr_set_param},
+        {"3qxgM4ezETA#p#J",attr_set_affinity}, {"eXbUSpEaTsA#p#J",attr_set_inherit},
+        {"JaRMy+QcpeU#p#J",attr_get_detach}, {"-fA+7ZlGDQs#p#J",attr_get_stack},
+        {"FXPWHNk8Of0#p#J",attr_get_param}, {"El+cQ20DynU#p#J",attr_set_guard},
+        {"6UgtwV+0zb4#p#J",thread_create}, {"onNY9Byn-W8#p#J",thread_join},
+        {"4qGrR6eoP9Y#p#J",thread_detach}, {"3kg7rT0NQIs#p#J",thread_exit},
+        {"T72hz6ffq08#p#J",thread_yield}, {"1tKyG7RlMJo#p#J",thread_get_prio},
+        {"oIRFTjoILbg#p#J",thread_set_sched}, {"P41kTWUS3EI#p#J",thread_get_sched},
+        {"W0Hpm2X0uPE#p#J",thread_set_prio}, {"bt3CTBKmGyI#p#J",thread_set_affinity}, {"rcrVFJsQWRY#p#J",thread_get_affinity},
+        {"GBUY7ywdULE#p#J",thread_rename}, {"How7B8Oet6k#p#J",thread_get_name}, {"3PtV6p3QNX4#p#J",thread_equal},
+        {"wtkt-teR1so#I#J",posix_attr_init}, {"zHchY8ft5pk#I#J",posix_attr_destroy},
+        {"E+tyo3lp5Lw#I#J",posix_attr_set_detach}, {"2Q0z6rnBrTE#I#J",posix_attr_set_stack},
+        {"7ZlAakEf0Qg#I#J",posix_attr_set_inherit},
+        {"euKRgm0Vn2M#I#J",posix_attr_set_param}, {"OxhIB8LB-PQ#I#J",posix_create},
+        {"Jmi+9w9u0E4#I#J",posix_create_name}, {"h9CcP3J0oVM#I#J",posix_join},
+        {"Xs9hdiD7sAA#I#J",posix_set_sched}, {"FIs3-UQT9sg#I#J",posix_get_sched},
+        {"a2P9wYGeZvc#I#J",posix_set_prio}, {"B5GmVDKwpn0#I#J",thread_yield},
+        {"FJrT5LuUBAU#I#J",thread_exit},
+    };
+    for (size_t i=0;i<sizeof(table)/sizeof(*table);++i)
+        if (!strcmp(name,table[i].nid)) return (uintptr_t)table[i].fn;
+    return 0;
+}
+void runtime_thread_report(void) {
+    pthread_mutex_lock(&lock);
+    printf("Runtime: guest threads created=%zu, exited=%zu, joined=%zu\n",created,exited,joined_count);
+    pthread_mutex_unlock(&lock);
+    if (__atomic_load_n(&guest_thread_dtors, __ATOMIC_ACQUIRE))
+        printf("Runtime: guest thread cleanup registered (atexit count=%d, report=%d)\n",
+               __atomic_load_n(&guest_thread_atexit_count, __ATOMIC_ACQUIRE) != 0,
+               __atomic_load_n(&guest_thread_atexit_report, __ATOMIC_ACQUIRE) != 0);
+}
+
