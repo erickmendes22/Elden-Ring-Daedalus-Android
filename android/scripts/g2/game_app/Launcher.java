@@ -423,6 +423,17 @@ public class Launcher extends Activity {
         return c;
     }
 
+    private void linkAotControls(CheckBox home, CheckBox patches) {
+        android.widget.CompoundButton.OnCheckedChangeListener listener = (source,enabled) -> {
+            CheckBox other = source == home ? patches : home;
+            if (other.isChecked() == enabled) return;
+            prefs.edit().putBoolean("er_aot_v1",enabled).apply();
+            other.setChecked(enabled);
+        };
+        home.setOnCheckedChangeListener(listener);
+        patches.setOnCheckedChangeListener(listener);
+    }
+
     private void openLink(String url) {startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}
 
     private int dp(int v) {
@@ -512,6 +523,7 @@ public class Launcher extends Activity {
         }
         games.addView(gameSelect);
         playButton = primaryButton(games, standalone ? "Play" : "CONTINUE ADVENTURE", v -> play());
+        final CheckBox homeAot = ring ? check(games,er("Hybrid AOT · ARM64 (experimental)","AOT híbrido · ARM64 (experimental)"),"er_aot_v1",false) : null;
         button(games,"Choose game folder",v->{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),PICK_FOLDER);});
         if (standalone) {
             homeAccessButton = button(games, "Allow access to all files", v -> requestStorageAccess());
@@ -576,7 +588,8 @@ public class Launcher extends Activity {
             check(options,"60 FPS","elden_patch_60fps",true);
             note(options,"Changes apply on the next game start.");
             LinearLayout cpu=card(patches,"CPU");
-            check(cpu,er("Hybrid AOT · ARM64 (experimental)","AOT híbrido · ARM64 (experimental)"),"er_aot_v1",false);
+            final CheckBox patchAot = check(cpu,er("Hybrid AOT · ARM64 (experimental)","AOT híbrido · ARM64 (experimental)"),"er_aot_v1",false);
+            linkAotControls(homeAot,patchAot);
             note(cpu,er("Learns blocks on first launch. Precompiles them before play on later launches. FEX handles the rest.",
                         "Aprende blocos na primeira execução. Nas próximas, pré-compila antes de jogar. O FEX executa os demais."));
             LinearLayout effects=card(patches,er("IMAGE EFFECTS","EFEITOS DE IMAGEM"));
