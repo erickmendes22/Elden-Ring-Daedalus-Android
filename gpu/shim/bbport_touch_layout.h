@@ -114,12 +114,14 @@ struct LayoutCache {
     float width{}, height{}, scale{};
     Rect reserved{};
     bool themed{}, valid{};
+    unsigned generation{};
     Layout value{};
     const Layout& Get(float w,float h,float s,Rect r,bool custom) {
         if (!valid || width!=w || height!=h || scale!=s || themed!=custom ||
             reserved.left!=r.left || reserved.top!=r.top ||
             reserved.right!=r.right || reserved.bottom!=r.bottom) {
             value=Build(w,h,s,r,custom);
+            ++generation;
             width=w; height=h; scale=s; reserved=r; themed=custom; valid=true;
         }
         return value;

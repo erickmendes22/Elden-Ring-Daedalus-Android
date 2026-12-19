@@ -3,7 +3,7 @@ name: Android APK
 on:
   push:
     branches: [main, elden-ring-daedalus-android]
-    paths-ignore: ['**/*.md', '.github/workflows/import-elden.yml']
+    paths-ignore: ['**/*.md']
   workflow_dispatch:
 
 permissions:

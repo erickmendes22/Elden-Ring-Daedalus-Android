@@ -156,10 +156,11 @@ public class Launcher extends Activity {
                 .putInt("er_grass234",4096).remove("er_grass217")
                 .remove("er_profile220").remove("er_profile221").remove("er16_g8")
                 .remove("er_geometry211").remove(PatchRecipe.EldenEffect.MESH_LOD.preference)
-                .remove(PatchRecipe.EldenEffect.ONE_SHADOW_CASCADE.preference)
                 .remove(PatchRecipe.EldenEffect.DYNAMIC_SHADOWS.preference)
                 .remove("elden_vrs").remove("elden_vrs_cutout").apply();
         }
+        if (eldenRingApp() && prefs.contains("elden_patch_one_shadow_cascade"))
+            prefs.edit().remove("elden_patch_one_shadow_cascade").apply();
         if (eldenRingApp() && prefs.contains("er_cpu7_g8"))
             prefs.edit().remove("er_cpu7_g8").apply();
         // Scripted tests (adb shell am start ... --es resolution 960x540 --es fps_limit 30): the
@@ -561,8 +562,8 @@ public class Launcher extends Activity {
             LinearLayout options=card(patches,er("RESOLUTION & FPS","RESOLUÇÃO E FPS"));
             final String[] sizes=PatchRecipe.ELDEN_RESOLUTIONS.toArray(new String[0]);
             String[] labels=new String[sizes.length];
-            for(int n=0;n<sizes.length;n++) labels[n]=sizes[n].replace('x','×');
-            Button choose=button(options,er("Resolution","Resolução")+"  ·  "+eldenRingResolution().replace('x','×'),null);
+            for(int n=0;n<sizes.length;n++) labels[n]=PatchRecipe.eldenResolutionLabel(sizes[n]);
+            Button choose=button(options,er("Resolution","Resolução")+"  ·  "+PatchRecipe.eldenResolutionLabel(eldenRingResolution()),null);
             choose.setOnClickListener(v -> new ExpeditionDialog(this)
                 .setTitle(er("Render resolution","Resolução interna"))
                 .setSingleChoiceItems(labels,PatchRecipe.ELDEN_RESOLUTIONS.indexOf(eldenRingResolution()),(dialog,n)->{
@@ -577,7 +578,6 @@ public class Launcher extends Activity {
             erPatch(effects,PatchRecipe.EldenEffect.BLOOM,"Desativar brilho difuso (bloom)");
             erPatch(effects,PatchRecipe.EldenEffect.SSAO,"Desativar oclusão de ambiente (SSAO)");
             erPatch(effects,PatchRecipe.EldenEffect.DECALS,"Desativar marcas nas superfícies");
-            erPatch(effects,PatchRecipe.EldenEffect.ONE_SHADOW_CASCADE,"Reduzir sombras direcionais para uma cascata");
             erPatch(effects,PatchRecipe.EldenEffect.DYNAMIC_SHADOWS,"Desativar sombras dinâmicas de objetos");
             LinearLayout detail=card(patches,er("WORLD DETAIL","DETALHES DO CENÁRIO"));
             final String title=er("Grass instances","Instâncias de grama")+"  ·  ";
@@ -1277,8 +1277,7 @@ public class Launcher extends Activity {
     }
 
     private String eldenRingResolution() {
-        String selected = prefs.getString("elden_resolution", "1280x720");
-        return PatchRecipe.ELDEN_RESOLUTIONS.contains(selected) ? selected : "1280x720";
+        return PatchRecipe.eldenResolution(prefs.getString("elden_resolution", null));
     }
 
     private String spiderManResolution() {
@@ -1637,7 +1636,7 @@ public class Launcher extends Activity {
                 for (PatchRecipe.EldenEffect effect : PatchRecipe.EldenEffect.values()) {
                     switch (effect) {
                         case DOF: case BLOOM: case SSAO: case DECALS:
-                        case ONE_SHADOW_CASCADE: case DYNAMIC_SHADOWS:
+                        case DYNAMIC_SHADOWS:
                             if (prefs.getBoolean(effect.preference,false)) effects.add(effect);
                             break;
                         default: break;

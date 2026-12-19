@@ -15,6 +15,7 @@
 #include <mutex>
 
 #include "imgui.h"
+#include "bbport_locale.h"
 
 #include "bbport_settings.h"
 #include "elden_a1.h"
@@ -309,13 +310,14 @@ void Draw(float alpha, float scale) {
     }
     // the D-pad
     {
-        const float r=layout.slots[12].w*.5f;
+
         const struct { uint32_t bit;float x,y; } keys[] = {
             {BtnUp,0,-1},{BtnDown,0,1},{BtnLeft,-1,0},{BtnRight,1,0}};
         int key_index=12;
         for(const auto& key:keys) {
             const bool on=held&key.bit;
             const auto& slot=layout.slots[key_index++];
+            const float r=slot.w*.5f;
             if(custom && Sprite(key_index-1,dl,alpha,on))continue;
             const ImVec2 centre(slot.x,slot.y);
             const ImVec2 a(centre.x-r*.91f,centre.y-r*.91f);
@@ -386,6 +388,188 @@ void Draw(float alpha, float scale) {
 }
 
 } // namespace
+
+// SDL input and present both hold imgui_mutex. Gameplay uses a cached copy;
+// no settings parsing, validation or allocations in the steady-state draw loop.
+namespace {
+using BbTouchLayout::Layout;
+using BbTouchLayout::Slot;
+using BbTouchLayout::Rect;
+using Profile = std::array<uint64_t,18>;
+Rect lastHud;
+struct Editor {
+    bool active=false, bottom=false, pinch=false;
+    int selected=-1, command=-1;
+    SDL_FingerID first{}, second{};
+    float w{},h{}, dx{},dy{}, x{},y{}, distance{}, ratio{};
+    Layout base{}, draft{};
+    Rect hud{};
+    Slot original{};
+    Profile changes{};
+    std::array<Rect,4> buttons{};
+} edit;
+
+Profile ReadProfile() {
+    Profile result{};
+    auto& src=BbSettings::Get().er_layout[CustomPad()?0:1];
+    for(size_t i=0;i<result.size();++i)result[i]=src[i].load();
+    return result;
+}
+void WriteProfile(const Profile& p) {
+    auto& dst=BbSettings::Get().er_layout[CustomPad()?0:1];
+    for(size_t i=0;i<p.size();++i)dst[i]=p[i];
+    ++BbSettings::Get().er_layout_revision;
+}
+uint64_t Encode(const Slot& a,const Slot& base,float w,float h) {
+    return (uint64_t(std::lround(a.x/w*65535))<<32) |
+           (uint64_t(std::lround(a.y/h*65535))<<16) |
+           uint64_t(std::lround(a.w/base.w*10000));
+}
+bool Compose(Layout& target,const Profile& p,float w,float h,Rect hud) {
+    Layout next=target;
+    for(size_t i=0;i<p.size();++i)if(const auto v=p[i]) {
+        const unsigned factor=v&65535;
+        if((v>>48)||factor<6000||factor>18000)return false;
+        auto& a=next.slots[i];
+        a.x=float(v>>32)*w/65535.f;a.y=float((v>>16)&65535)*h/65535.f;
+        a.w*=factor*.0001f;a.h*=factor*.0001f;
+        if(a.Bounds().left<w*.03f || a.Bounds().right>w*.97f)return false;
+    }
+    if(!BbTouchLayout::Valid(next,w,h,hud))return false;
+    target=next;
+    return true;
+}
+bool Inside(Rect b,float x,float y){
+    return x>=b.left && x<=b.right && y>=b.top && y<=b.bottom;
+}
+bool Candidate(Layout& out,Profile& p){
+    out=edit.base;p=edit.changes;
+    const int i=edit.selected;
+    p[i]=Encode(edit.draft.slots[i],edit.base.slots[i],edit.w,edit.h);
+    return Compose(out,p,edit.w,edit.h,edit.hud);
+}
+void DiscardGesture(){
+    if(edit.selected>=0)edit.draft.slots[edit.selected]=edit.original;
+    edit.selected=edit.command=-1;edit.pinch=false;
+}
+}
+
+bool TouchEditing(){return edit.active;}
+void CancelTouchEditor(){edit={};}
+void ResetTouchProfile(){WriteProfile({});}
+void BeginTouchEditor(){
+    TouchPadReset();
+    edit={};edit.active=true;
+    const auto size=ImGui::GetIO().DisplaySize;
+    edit.w=size.x;edit.h=size.y;
+    edit.hud=BbSettings::Get().show_fps ? lastHud : Rect{};
+    edit.base=BbTouchLayout::Build(edit.w,edit.h,BbSettings::Get().touch_pad_scale,edit.hud,CustomPad());
+    edit.draft=edit.base;edit.changes=ReadProfile();
+    if(!Compose(edit.draft,edit.changes,edit.w,edit.h,edit.hud))edit.changes={};
+}
+
+void EditTouchEvent(const SDL_Event& e){
+    if(!edit.active)return;
+    const auto id=e.tfinger.fingerID;
+    const float x=e.tfinger.x*edit.w,y=e.tfinger.y*edit.h;
+    if(!std::isfinite(x)||!std::isfinite(y))return;
+    if(e.type==SDL_EVENT_FINGER_CANCELED){DiscardGesture();return;}
+    if(e.type==SDL_EVENT_FINGER_DOWN){
+        if(edit.command>=0)return;
+        if(edit.selected>=0){
+            if(id!=edit.first && !edit.pinch){
+                edit.distance=std::hypot(x-edit.x,y-edit.y);
+                if(edit.distance<edit.h*.015f)return;
+                edit.second=id;edit.pinch=true;
+                edit.ratio=edit.draft.slots[edit.selected].w/edit.base.slots[edit.selected].w;
+            }
+            return;
+        }
+        edit.first=id;edit.x=x;edit.y=y;
+        for(int k=0;k<4;++k)if(Inside(edit.buttons[k],x,y)){edit.command=k;return;}
+        for(int i=0;i<18;++i){
+            const auto& a=edit.draft.slots[i];
+            if(!Inside(a.Bounds(),x,y) || (a.circle && std::hypot(x-a.x,y-a.y)>a.w*.5f))continue;
+            edit.original=a;edit.selected=i;edit.dx=a.x-x;edit.dy=a.y-y;return;
+        }
+        return;
+    }
+    if(edit.command>=0 && id==edit.first && e.type==SDL_EVENT_FINGER_UP){
+        int k=edit.command;edit.command=-1;
+        if(!Inside(edit.buttons[k],x,y)||std::hypot(x-edit.x,y-edit.y)>edit.h*.025f)return;
+        if(k==0)CancelTouchEditor();
+        if(k==1){edit.draft=edit.base;edit.changes={};}
+        if(k==2)edit.bottom=!edit.bottom;
+        if(k==3){WriteProfile(edit.changes);BbSettings::Save();CancelTouchEditor();}
+        return;
+    }
+    const int i=edit.selected;
+    if(i<0 || (id!=edit.first && !(edit.pinch && id==edit.second)))return;
+    auto& a=edit.draft.slots[i];
+    if(e.type==SDL_EVENT_FINGER_MOTION){
+        if(id==edit.first){edit.x=x;edit.y=y;}
+        else {
+            float factor=std::clamp(edit.ratio*std::hypot(x-edit.x,y-edit.y)/edit.distance,.6f,1.8f);
+            a.w=edit.base.slots[i].w*factor;a.h=edit.base.slots[i].h*factor;
+        }
+        float mx=.031f*edit.w+a.w*.5f,my=.001f*edit.h+a.h*.5f;
+        if(mx>=edit.w*.5f||my>=edit.h*.5f){DiscardGesture();return;}
+        a.x=std::clamp(edit.x+edit.dx,mx,edit.w-mx);
+        a.y=std::clamp(edit.y+edit.dy,my,edit.h-my);
+    } else if(e.type==SDL_EVENT_FINGER_UP){
+        if(id!=edit.first){edit.pinch=false;return;}
+        Layout next;Profile p;
+        if(Candidate(next,p)){edit.changes=p;edit.draft=next;}
+        else a=edit.original;
+        edit.selected=-1;edit.pinch=false;
+    }
+}
+
+void DrawTouchEditor(){
+    const auto size=ImGui::GetIO().DisplaySize;
+    if(size.x!=edit.w||size.y!=edit.h){CancelTouchEditor();return;}
+    auto* dl=ImGui::GetForegroundDrawList();
+    dl->AddRectFilled({0,0},size,IM_COL32(0,10,8,138));
+    {
+        std::scoped_lock lock{fingers_mutex};
+        Width=size.x;Height=size.y;layout=edit.draft;
+    }
+    Draw(.95f,layout.scale);
+    const auto gold=IM_COL32(234,202,138,255);
+    auto outline=[&](Rect b,ImU32 color){
+        dl->AddRect({b.left,b.top},{b.right,b.bottom},color,size.y*.012f,0,size.y*.003f);
+    };
+    outline(layout.slots[18].Bounds(),gold);
+    if(edit.hud.right>edit.hud.left)outline(edit.hud,gold);
+    if(edit.selected>=0){
+        Layout next;Profile p;
+        outline(layout.slots[edit.selected].Bounds(),Candidate(next,p)?gold:IM_COL32(255,70,55,255));
+    }
+    float w=size.x,h=size.y,top=edit.bottom?h*.865f:h*.01f;
+    auto text=[&](const char* str,float cx,float cy,float maxWidth,ImU32 col){
+        auto* f=ImGui::GetFont();
+        float px=h*.026f;
+        auto t=f->CalcTextSizeA(px,FLT_MAX,0,str);
+        if(t.x>maxWidth){px*=maxWidth/t.x;t=f->CalcTextSizeA(px,FLT_MAX,0,str);}
+        dl->AddText(f,px,{cx-t.x*.5f,cy-t.y*.5f},col,str);
+    };
+    dl->AddRectFilled({w*.145f,top},{w*.855f,top+h*.125f},IM_COL32(7,26,23,252),h*.016f);
+    text(BbLocale::Text("Drag to move · two fingers to resize"),w*.5f,top+h*.025f,w*.68f,gold);
+    const char* labels[]={"Cancel","Reset controls","","Apply"};
+    const float stops[]={.15f,.34f,.59f,.65f,.85f};
+    for(int k=0;k<4;++k){
+        Rect b{w*(stops[k]+.003f),top+h*.047f,w*(stops[k+1]-.003f),top+h*.117f};
+        edit.buttons[k]=b;
+        dl->AddRectFilled({b.left,b.top},{b.right,b.bottom},k==3?gold:IM_COL32(43,62,49,255),h*.012f);
+        if(k==2){
+            float x=(b.left+b.right)*.5f,y=(b.top+b.bottom)*.5f,dy=h*(edit.bottom?-.006f:.006f);
+            for(float side:{-1.f,1.f})dl->AddLine({x+side*h*.013f,y-dy},{x,y+dy},gold,h*.003f);
+            continue;
+        }
+        text(BbLocale::Text(labels[k]),(b.left+b.right)*.5f,(b.top+b.bottom)*.5f,
+             b.right-b.left-h*.018f,k==3?IM_COL32(10,22,18,255):IM_COL32(255,247,228,255));
+    }
+}
 
 // Upload the approved controls once. Fetch fresh UVs on each draw because
 // ImGui can resize the atlas as new font glyphs are encountered.
@@ -506,10 +690,26 @@ void TouchPadFrame(float width, float height) {
     was_active = true;
     const auto& s = BbSettings::Get();
     const float alpha = std::clamp(s.touch_pad_alpha.load(), 0.1f, 1.0f);
-    const auto& next=pad_geometry.Get(width,height,s.touch_pad_scale.load(),hud_bounds,CustomPad());
+    const bool custom=CustomPad();
+    const float requested=s.touch_pad_scale.load();
+    const auto& next=pad_geometry.Get(width,height,requested,hud_bounds,custom);
+    const Layout* activeLayout=&next;
+    if(s.elden_ring){
+        lastHud=hud_bounds;
+        static thread_local Layout adjusted;
+        static thread_local unsigned generation=0, revision=0;
+        const unsigned current=s.er_layout_revision.load();
+        if(generation!=pad_geometry.generation || revision!=current) {
+            generation=pad_geometry.generation;
+            revision=current;
+            adjusted=next;
+            Compose(adjusted,ReadProfile(),width,height,hud_bounds);
+        }
+        activeLayout=&adjusted;
+    }
     {
         std::scoped_lock lock{fingers_mutex};
-        layout=next;
+        layout=*activeLayout;
         Width=width; Height=height;
         if(s.elden_ring) for(auto& f:fingers) {
             if(!f.down || (f.kind!=Kind::Stick && f.kind!=Kind::Look)) continue;

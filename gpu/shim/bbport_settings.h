@@ -6,6 +6,7 @@
 #pragma once
 
 #include <atomic>
+#include <cstdint>
 #include <string>
 
 namespace BbSettings {
@@ -58,6 +59,9 @@ inline constexpr int OutputCount = 4;
 inline constexpr int OutputDefault = 1; ///< 1920x1080, the game's own size
 
 struct Values {
+    // Custom and classic profiles. Each word packs normalized X/Y and scale.
+    std::atomic<uint64_t> er_layout[2][18]{};
+    std::atomic<unsigned> er_layout_revision{0};
     /// These are set before the renderer and overlay are created.
     bool spider_man = false;
     bool elden_ring = false;

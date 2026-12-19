@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // g2-arm64: the in-game menu for touch screens. The PC menu (bbport_overlay.cpp) is a floating
 // window of combo boxes sized for a mouse; here the same BbSettings values are edited in a panel
-// on the right edge of the screen with rows a finger can hit, choices as rows of buttons, and
-// only what applies on Android (no DLSS, FSR 4 or XeSS). Opened with a swipe in from the right
+// on the left for Elden Ring, on the right otherwise of the screen with rows a finger can hit, choices as rows of buttons, and
+// only what applies on Android (no DLSS, FSR 4 or XeSS). Opened with a swipe in from the left (Elden Ring) or right
 // edge, L3+R3 or Insert; closed with a tap outside it, the B button or its Close button.
 
 #include "bbport_locale.h"
@@ -34,6 +34,7 @@ constexpr float TouchScale = 1.35f;   // on top of the display scale: 32 px text
 constexpr float PanelShare = 0.48f;  // of the screen width
 
 std::atomic<float> menu_x0{.52f}, menu_x1{.58f}, menu_y0{.02f}, menu_y1{.09f};
+std::atomic<float> panel_right_norm{1.f};
 std::atomic<float> panel_left_norm{1.0f}; // the panel's left edge, 0..1 of the screen width
 std::atomic<float> pending_scroll{0.0f};  // a finger's travel inside the panel, 0..1 of the height
 
@@ -127,6 +128,52 @@ void Slider(const char* label, std::atomic<float>& value, float lo, float hi,boo
     ImGui::PopID();
 }
 
+// Use wide, independent touch targets and draw the icons without a symbol font.
+enum class Glyph { Play, Hud, Pad, Log, Capture, Exit };
+
+bool DrawerRow(const char* key, Glyph icon, int expanded = -1) {
+    const bool primary = icon == Glyph::Play, danger = icon == Glyph::Exit;
+    const float em = ImGui::GetFontSize(), width = ImGui::GetContentRegionAvail().x;
+    const auto origin = ImGui::GetCursorScreenPos();
+    const char* label = BbLocale::Text(key);
+    const float wrap = std::max(em, width - (expanded < 0 ? 3.3f : 4.6f)*em);
+    const auto text = ImGui::CalcTextSize(label,nullptr,false,wrap);
+    const float height = std::max(2.55f*em,text.y+em);
+    ImGui::PushID(key);
+    if (primary) {
+        ImGui::PushStyleColor(ImGuiCol_Button,ImVec4(.87f,.74f,.46f,1));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered,ImVec4(.96f,.84f,.57f,1));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive,ImVec4(.76f,.61f,.36f,1));
+    } else if (danger) ImGui::PushStyleColor(ImGuiCol_Button,ImVec4(.23f,.105f,.09f,1));
+    const bool pressed=ImGui::Button("##action",{width,height});
+    if (primary || danger) ImGui::PopStyleColor(primary ? 3 : 1);
+    ImGui::PopID();
+    auto* d=ImGui::GetWindowDrawList();
+    const ImU32 ink=primary ? IM_COL32(22,31,28,255) : danger ? IM_COL32(255,187,162,255) : IM_COL32(240,233,213,255);
+    const ImU32 accent=primary || danger ? ink : IM_COL32(226,194,129,255);
+    const float x=origin.x+1.2f*em,y=origin.y+height*.5f,r=.48f*em,t=std::max(1.f,.08f*em);
+    auto line=[&](float a,float b,float c,float e){d->AddLine({x+a*r,y+b*r},{x+c*r,y+e*r},accent,t);};
+    switch(icon) {
+    case Glyph::Play: d->AddTriangleFilled({x-r*.65f,y-r},{x+r,y},{x-r*.65f,y+r},accent);break;
+    case Glyph::Hud: for(int i=-1;i<=1;++i)line(.7f*i,.8f,.7f*i,-.4f-.48f*i);break;
+    case Glyph::Pad:
+        d->AddRect({x-r*1.2f,y-r*.7f},{x+r*1.2f,y+r*.7f},accent,r*.45f,0,t);
+        line(-.9f,0,-.2f,0);line(-.55f,-.35f,-.55f,.35f);
+        d->AddCircleFilled({x+r*.5f,y},t*1.4f,accent);break;
+    case Glyph::Log: line(0,-1,0,.45f);line(-.55f,-.1f,0,.45f);line(.55f,-.1f,0,.45f);line(-.9f,.95f,.9f,.95f);break;
+    case Glyph::Capture:
+        d->AddRect({x-r,y-r*.8f},{x+r,y+r*.8f},accent,r*.25f,0,t);
+        d->AddCircle({x,y},r*.41f,accent,16,t);break;
+    case Glyph::Exit: line(-.8f,-.9f,-.8f,.9f);line(-.3f,0,1,0);line(.4f,-.6f,1,0);line(.4f,.6f,1,0);break;
+    }
+    d->AddText(nullptr,em,{origin.x+2.45f*em,y-text.y*.5f},ink,label,nullptr,wrap);
+    if(expanded>=0) {
+        float cx=origin.x+width-em,dy=(expanded ? -1 : 1)*r*.32f;
+        for(float sign:{-1.f,1.f})d->AddLine({cx+sign*r*.6f,y-dy},{cx,y+dy},accent,t);
+    }
+    return pressed;
+}
+
 void Note(const char* text) {
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
     ImGui::TextWrapped("%s", BbLocale::Text(text));
@@ -149,16 +196,22 @@ void AndroidMenuButton(float base_scale) {
 }
 
 void AndroidMenu(float base_scale, float frame_ms, bool& keep_open) {
+    if(TouchEditing()){DrawTouchEditor();return;}
     auto& s=BbSettings::Get();
     const bool spider_man=s.spider_man;
     const auto* viewport=ImGui::GetMainViewport();
     const float scale=base_scale*TouchScale;
     const float screen=viewport->WorkSize.x;
     const float width=std::floor(s.elden_ring
-        ? std::min(screen, std::clamp(screen*PanelShare, 600.f*scale, 750.f*scale))
+        ? std::min(screen, std::clamp(screen*.38f, 490.f*scale, 620.f*scale))
         : screen*PanelShare);
-    panel_left_norm.store((viewport->WorkSize.x-width)/viewport->WorkSize.x);
-    ImGui::SetNextWindowPos({viewport->WorkPos.x+viewport->WorkSize.x-width,viewport->WorkPos.y});
+    const float left=s.elden_ring ? 0.f : screen-width;
+    panel_left_norm.store(left/std::max(screen,1.f));
+    panel_right_norm.store((left+width)/std::max(screen,1.f));
+    if(s.elden_ring)
+        ImGui::GetBackgroundDrawList()->AddRectFilled(viewport->WorkPos,
+            {viewport->WorkPos.x+screen,viewport->WorkPos.y+viewport->WorkSize.y},IM_COL32(0,8,7,105));
+    ImGui::SetNextWindowPos({viewport->WorkPos.x+left,viewport->WorkPos.y});
     ImGui::SetNextWindowSize({width,viewport->WorkSize.y});
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,0.f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize,0.f);
@@ -168,7 +221,7 @@ void AndroidMenu(float base_scale, float frame_ms, bool& keep_open) {
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding,9*scale);
     ImGui::PushStyleVar(ImGuiStyleVar_GrabMinSize,18*scale);
     ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize,12*scale);
-    ImGui::PushStyleColor(ImGuiCol_WindowBg,spider_man ? ImVec4(.07f,.07f,.10f,.98f) : ImVec4(.055f,.08f,.06f,.98f));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg,s.elden_ring ? ImVec4(.035f,.092f,.084f,.98f) : spider_man ? ImVec4(.07f,.07f,.10f,.98f) : ImVec4(.055f,.08f,.06f,.98f));
     ImGui::PushStyleColor(ImGuiCol_Button,ImVec4(.14f,.19f,.145f,1));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered,ImVec4(.25f,.30f,.20f,1));
     ImGui::PushStyleColor(ImGuiCol_ButtonActive,ImVec4(.42f,.37f,.23f,1));
@@ -181,32 +234,39 @@ void AndroidMenu(float base_scale, float frame_ms, bool& keep_open) {
     const auto flags=ImGuiWindowFlags_NoTitleBar|ImGuiWindowFlags_NoResize|ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoCollapse|ImGuiWindowFlags_NoSavedSettings;
     ImGui::GetIO().MouseDrawCursor=false;
     if(ImGui::Begin("##android_menu",nullptr,flags)) {
-        const float resume_width=std::max(ImGui::CalcTextSize(BbLocale::Text("Resume")).x+24*scale,ImGui::GetContentRegionAvail().x*.34f);
-        const char* title = s.elden_ring ? "ELDEN RING" :
-                            spider_man ? "SPIDER-MAN DAEDALUS" : "UNCHARTED DAEDALUS";
-        ImGui::TextColored(spider_man ? ImVec4(.98f,.55f,.53f,1) : ImVec4(.85f,.73f,.48f,1), "%s", title);
-        ImGui::SameLine(ImGui::GetWindowWidth()-ImGui::GetStyle().WindowPadding.x-resume_width);
-        if(ImGui::Button(BbLocale::Text("Resume"),{resume_width,0}))keep_open=false;
-
-        if (s.elden_ring && frame_ms > 0.f && std::isfinite(frame_ms)) {
-            ImGui::Text("%.1f FPS    %.2f ms",1000.f/frame_ms,frame_ms);
-            const float fraction=std::min(1.f,(1000.f/60.f)/frame_ms);
-            ImGui::PushStyleColor(ImGuiCol_PlotHistogram, fraction>=.99f ?
-                ImVec4(.51f,.79f,.60f,1) : ImVec4(.88f,.72f,.43f,1));
-            ImGui::ProgressBar(fraction,{-1,4*scale},"");
-            ImGui::PopStyleColor();
-        }
-        ImGui::Separator();
         static int tab=0;
-        const char* tabs[]={"Video","HUD","Controls","Diagnostics"};
-        int selected = s.elden_ring ? std::clamp(tab - 1,0,2) : std::min(tab,2);
-        const bool switched=Segmented("tabs",selected,tabs + int(s.elden_ring),3);
-        tab = selected + int(s.elden_ring);
-        const float footer=(1.f)*ImGui::GetFrameHeightWithSpacing()+12*scale;
+        static int expanded=0;
+        bool switched=false;
+        if(s.elden_ring) {
+            ImGui::TextColored({.91f,.79f,.52f,1},"ELDEN RING");
+            if(frame_ms>0 && std::isfinite(frame_ms)) {
+                char stats[64];
+                std::snprintf(stats,sizeof(stats),"%.1f FPS   %.2f ms",1000.f/frame_ms,frame_ms);
+                const float x=width-ImGui::GetStyle().WindowPadding.x-ImGui::CalcTextSize(stats).x;
+                if(x>ImGui::GetItemRectMax().x-ImGui::GetWindowPos().x+12*scale)ImGui::SameLine(x);
+                ImGui::TextUnformatted(stats);
+            }
+            if(DrawerRow("Resume",Glyph::Play))keep_open=false;
+        } else {
+            const float resume_width=std::max(ImGui::CalcTextSize(BbLocale::Text("Resume")).x+24*scale,ImGui::GetContentRegionAvail().x*.34f);
+            ImGui::TextColored(spider_man ? ImVec4(.98f,.55f,.53f,1) : ImVec4(.85f,.73f,.48f,1), "%s",
+                               spider_man ? "SPIDER-MAN DAEDALUS" : "UNCHARTED DAEDALUS");
+            ImGui::SameLine(width-ImGui::GetStyle().WindowPadding.x-resume_width);
+            if(ImGui::Button(BbLocale::Text("Resume"),{resume_width,0}))keep_open=false;
+            ImGui::Separator();
+            const char* tabs[]={"Video","HUD","Controls"};
+            switched=Segmented("tabs",tab,tabs,3);
+        }
+        const float footer=s.elden_ring ? 2.55f*ImGui::GetFontSize()+3*ImGui::GetStyle().ItemSpacing.y :
+            ImGui::GetFrameHeightWithSpacing()+12*scale;
         ImGui::BeginChild("settings-scroll",{0,-footer},false);
         if(switched)ImGui::SetScrollY(0);
         if(const float travel=pending_scroll.exchange(0.f);travel!=0.f)ImGui::SetScrollY(ImGui::GetScrollY()-travel*viewport->WorkSize.y);
-        if(tab==0) {
+        if(s.elden_ring) {
+            Section("Game");
+            if(DrawerRow("Performance HUD",Glyph::Hud,expanded==1))expanded=expanded==1?0:1;
+        }
+        if(!s.elden_ring && tab==0) {
             Section("Display");Toggle("Fullscreen",s.fullscreen);
             Note(s.fullscreen?"Fill the entire screen":"Keep the original aspect ratio");
             if (!spider_man && !s.elden_ring) {
@@ -230,8 +290,10 @@ void AndroidMenu(float base_scale, float frame_ms, bool& keep_open) {
             const bool enabled[]={true,!s.lsfg_dll.empty(),!s.lsfg_dll.empty(),!s.lsfg_dll.empty()};
             if(Segmented("lsfg",fg,modes,4,enabled)){Store(s.frame_gen,fg?BbSettings::FrameGenLsfg:BbSettings::FrameGenOff);if(fg)Store(s.frame_gen_multiplier,fg+1);}
             Note("LSFG requires your own Lossless.dll.");
-        } else if(tab==1) {
-            Section("Performance HUD");Toggle("Show performance HUD",s.show_fps);
+            ImGui::EndDisabled();
+        } else if(s.elden_ring ? expanded==1 : tab==1) {
+            if(!s.elden_ring)Section("Performance HUD");
+            Toggle("Show performance HUD",s.show_fps);
             ImGui::BeginDisabled(!s.show_fps);
             const char* modes[]={"Minimal","Compact","Full"};int mode=s.hud_mode;
             if(Segmented("hud",mode,modes,3))Store(s.hud_mode,mode);
@@ -240,13 +302,19 @@ void AndroidMenu(float base_scale, float frame_ms, bool& keep_open) {
             if(Segmented("position",corner,positions,4))Store(s.hud_position,corner);
             Slider("HUD size",s.hud_scale,.7f,3.f,true);
             ImGui::EndDisabled();
-        } else if(tab==2) {
+        }
+        if(s.elden_ring && DrawerRow("Controls",Glyph::Pad,expanded==2)) {
+            expanded=expanded==2?0:2;
+            ImGui::SetScrollY(0.f);
+        }
+        if(s.elden_ring ? expanded==2 : tab==2) {
             Section("On-screen gamepad");
             const char* pads[]={"Off","Auto","On"};const int pad_values[]={0,2,1};int pad=s.touch_pad==0?0:s.touch_pad==1?2:1;
             if(Segmented("pad",pad,pads,3))Store(s.touch_pad,pad_values[pad]);
             Note("Auto: show touch controls when no controller is connected.");
             ImGui::BeginDisabled(s.touch_pad==0);
             if(s.elden_ring) {
+                if(ImGui::Button(BbLocale::Text("Edit controller layout"),{-1,0}))BeginTouchEditor();
                 Section("Control style");
                 const char* styles[]={"Custom","Classic"};
                 int style=s.er_classic ? 1 : 0;
@@ -260,27 +328,30 @@ void AndroidMenu(float base_scale, float frame_ms, bool& keep_open) {
                 if(ImGui::Button(BbLocale::Text("Reset controls"),{-1,0})) {
                     Store(s.touch_pad_alpha,.55f);
                     Store(s.touch_pad_scale,1.f);
+                    ResetTouchProfile();
                     Store(s.er_classic,false);
+                    Changed();
                 }
             } else Note("Left: movement. Right: camera.");
             ImGui::EndDisabled();
-        } else {
+        }
+        if(s.elden_ring) {
             Section("Diagnostics");
-            if(!s.elden_ring && frame_ms>0.f)ImGui::Text("%.1f FPS    %.2f ms",1000.f/frame_ms,frame_ms);
-            if (ImGui::Button(BbLocale::Text("Capture GPU frame"), {-1, 0})) {
-                if (Vulkan::FrameCapture::Request()) keep_open = false;
-            }
+            if(DrawerRow("Export log",Glyph::Log))runtime_mobile_action(0);
+            if(DrawerRow("Capture GPU frame",Glyph::Capture) && Vulkan::FrameCapture::Request())keep_open=false;
         }
         ImGui::EndChild();ImGui::Separator();
-        const float half=(ImGui::GetContentRegionAvail().x-ImGui::GetStyle().ItemSpacing.x)*.5f;
-        if(ImGui::Button(BbLocale::Text("Export log"),{half,0}))runtime_mobile_action(0);
-        ImGui::SameLine();
-        ImGui::PushStyleColor(ImGuiCol_Button,ImVec4(.29f,.12f,.09f,1));
-        if(ImGui::Button(BbLocale::Text("Exit game"),{half,0})) {
-            if(s.elden_ring) ImGui::OpenPopup("##exit_game");
-            else { BbSettings::Save(); runtime_mobile_action(1); }
+        if(s.elden_ring) {
+            if(DrawerRow("Exit game",Glyph::Exit))ImGui::OpenPopup("##exit_game");
+        } else {
+            const float half=(ImGui::GetContentRegionAvail().x-ImGui::GetStyle().ItemSpacing.x)*.5f;
+            if(ImGui::Button(BbLocale::Text("Export log"),{half,0}))runtime_mobile_action(0);
+            ImGui::SameLine();
+            ImGui::PushStyleColor(ImGuiCol_Button,ImVec4(.29f,.12f,.09f,1));
+            if(ImGui::Button(BbLocale::Text("Exit game"),{half,0})){BbSettings::Save();runtime_mobile_action(1);}
+            ImGui::PopStyleColor();
         }
-        ImGui::SetNextWindowPos({viewport->WorkPos.x+viewport->WorkSize.x-width*.5f,
+        ImGui::SetNextWindowPos({viewport->WorkPos.x+left+width*.5f,
                                  viewport->WorkPos.y+viewport->WorkSize.y*.5f},ImGuiCond_Always,{.5f,.5f});
         if(ImGui::BeginPopupModal("##exit_game",nullptr,ImGuiWindowFlags_NoTitleBar|ImGuiWindowFlags_AlwaysAutoResize)) {
             ImGui::TextUnformatted(BbLocale::Text("Exit game?"));
@@ -289,16 +360,20 @@ void AndroidMenu(float base_scale, float frame_ms, bool& keep_open) {
             if(ImGui::Button(BbLocale::Text("Cancel")))ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
         }
-        ImGui::PopStyleColor();
     }
     ImGui::End();ImGui::PopFont();ImGui::PopStyleColor(8);ImGui::PopStyleVar(8);
     if(dirty && (!keep_open || ImGui::GetTime()-last_change>1)){BbSettings::Save();dirty=false;}
 }
 
 TouchAction AndroidTouch(const SDL_Event& event, bool open) {
+    if(open && TouchEditing()){
+        EditTouchEvent(event);
+        pending_scroll.store(0.f);
+        return TouchAction::None;
+    }
     static SDL_FingerID edge_finger = 0;
     static bool edge_tracking = false;
-    static float edge_start_x = 0.0f;
+    static float edge_start_x = 0.0f, edge_start_y = 0.0f;
     static float down_x = 0.0f, down_y = 0.0f;
     static float last_y = 0.0f;
     static SDL_FingerID panel_finger = 0;
@@ -314,22 +389,26 @@ TouchAction AndroidTouch(const SDL_Event& event, bool open) {
     case SDL_EVENT_FINGER_DOWN:
         if(!open && event.tfinger.x>=menu_x0 && event.tfinger.x<=menu_x1 && event.tfinger.y>=menu_y0 && event.tfinger.y<=menu_y1)
             return TouchAction::Open;
-        if (!open && event.tfinger.x >= 1.0f - EdgeZone) {
+        if (!open && (event.tfinger.x >= 1.0f - EdgeZone ||
+                      (BbSettings::Get().elden_ring && event.tfinger.x <= EdgeZone))) {
             edge_finger = event.tfinger.fingerID;
             edge_tracking = true;
             edge_start_x = event.tfinger.x;
+            edge_start_y = event.tfinger.y;
         }
         if (open && (down_inside || down_outside) && event.tfinger.fingerID != panel_finger)
             return TouchAction::None;
         panel_finger = event.tfinger.fingerID;
         down_x = event.tfinger.x;
         down_y = last_y = event.tfinger.y;
-        down_outside = open && event.tfinger.x < panel_left_norm.load();
+        down_outside = open && (event.tfinger.x < panel_left_norm.load() || event.tfinger.x > panel_right_norm.load());
         down_inside = open && !down_outside;
         return TouchAction::None;
     case SDL_EVENT_FINGER_MOTION:
-        if (edge_tracking && event.tfinger.fingerID == edge_finger &&
-            event.tfinger.x <= edge_start_x - SwipeLength) {
+        if (!open && edge_tracking && event.tfinger.fingerID == edge_finger &&
+            (edge_start_x>=.5f || std::abs(event.tfinger.y-edge_start_y)<SwipeLength) &&
+            (edge_start_x<.5f ? event.tfinger.x>=edge_start_x+SwipeLength :
+                                event.tfinger.x<=edge_start_x-SwipeLength)) {
             edge_tracking = false;
             return TouchAction::Open;
         }

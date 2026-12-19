@@ -98,16 +98,88 @@ int main(){
         ImGui::NewFrame();BbOverlay::AndroidMenu(scale,19.f,open);ImGui::Render();
         assert(open);
         using A=BbOverlay::TouchAction;
-        assert(BbOverlay::AndroidTouch(finger(SDL_EVENT_FINGER_DOWN,.8f,.4f),true)==A::None);
-        auto other=finger(SDL_EVENT_FINGER_DOWN,.1f,.4f);other.tfinger.fingerID=43;
+        assert(BbOverlay::AndroidTouch(finger(SDL_EVENT_FINGER_DOWN,.2f,.4f),true)==A::None);
+        auto other=finger(SDL_EVENT_FINGER_DOWN,.9f,.4f);other.tfinger.fingerID=43;
         assert(BbOverlay::AndroidTouch(other,true)==A::None);
         other.type=SDL_EVENT_FINGER_UP;
         assert(BbOverlay::AndroidTouch(other,true)==A::None);
-        assert(BbOverlay::AndroidTouch(finger(SDL_EVENT_FINGER_UP,.8f,.4f),true)==A::None);
-        BbOverlay::AndroidTouch(finger(SDL_EVENT_FINGER_DOWN,.1f,.4f),true);
-        assert(BbOverlay::AndroidTouch(finger(SDL_EVENT_FINGER_UP,.1f,.4f),true)==A::Close);
+        assert(BbOverlay::AndroidTouch(finger(SDL_EVENT_FINGER_UP,.2f,.4f),true)==A::None);
+        BbOverlay::AndroidTouch(finger(SDL_EVENT_FINGER_DOWN,.9f,.4f),true);
+        assert(BbOverlay::AndroidTouch(finger(SDL_EVENT_FINGER_UP,.9f,.4f),true)==A::Close);
+        for(float x:{.01f,.99f}) {
+            assert(BbOverlay::AndroidTouch(finger(SDL_EVENT_FINGER_DOWN,x,.4f),false)==A::None);
+            assert(BbOverlay::AndroidTouch(finger(SDL_EVENT_FINGER_MOTION,x<.5f?.12f:.88f,.41f),false)==A::Open);
+            BbOverlay::AndroidTouch(finger(SDL_EVENT_FINGER_UP,x,.41f),true);
+        }
     }
     ImGui::GetStyle().FontScaleMain=1.f;
+    // Replay the editor through the Android finger path, including first/second
+    // finger release, invalid drops, cancellation and a settings round trip.
+    for(bool classic:{false,true}){
+        settings.er_classic=classic;
+        settings.touch_pad=1;
+        settings.touch_pad_scale=1;
+        BbOverlay::ResetTouchProfile();
+        const auto base=BbTouchLayout::Build(1920,1080,1,{},!classic);
+        auto begin=[&]{
+            frame();BbOverlay::BeginTouchEditor();assert(BbOverlay::TouchEditing());
+            ImGui::NewFrame();bool open=true;BbOverlay::AndroidMenu(1,16,open);ImGui::Render();
+            assert(open);
+        };
+        auto send=[&](Uint32 type,float x,float y,int id=42){
+            auto e=finger(type,x,y);e.tfinger.fingerID=id;
+            assert(BbOverlay::AndroidTouch(e,true)==BbOverlay::TouchAction::None);
+        };
+        auto tap=[&](float x,float y){send(SDL_EVENT_FINGER_DOWN,x,y);send(SDL_EVENT_FINGER_UP,x,y);};
+        auto pick=[&](int i){send(SDL_EVENT_FINGER_DOWN,base.slots[i].x/1920,base.slots[i].y/1080);};
+        auto& profile=settings.er_layout[classic?1:0];
+        for(int i=0;i<18;++i){
+            begin();
+            bool moveBar=base.slots[i].y<145;
+            if(moveBar){
+                tap(.62f,.09f);
+                ImGui::NewFrame();BbOverlay::DrawTouchEditor();ImGui::Render();
+            }
+            pick(i);
+            send(SDL_EVENT_FINGER_MOTION,.5f,.45f);send(SDL_EVENT_FINGER_UP,.5f,.45f);
+            tap(.75f,moveBar?.94f:.09f);
+            assert(profile[i] && !BbOverlay::TouchEditing());
+            BbOverlay::ResetTouchProfile();
+        }
+        begin();pick(0);send(SDL_EVENT_FINGER_MOTION,.5f,.45f);send(SDL_EVENT_FINGER_UP,.5f,.45f);
+        tap(.24f,.09f);assert(!BbOverlay::TouchEditing() && !profile[0]);
+        begin();pick(0);send(SDL_EVENT_FINGER_MOTION,.5f,.45f);send(SDL_EVENT_FINGER_CANCELED,.5f,.45f);
+        tap(.75f,.09f);assert(!profile[0]);
+        begin();pick(0);
+        auto dest=base.slots[1];
+        send(SDL_EVENT_FINGER_MOTION,dest.x/1920,dest.y/1080);
+        send(SDL_EVENT_FINGER_UP,dest.x/1920,dest.y/1080);
+        tap(.75f,.09f);assert(!profile[0]);
+        begin();pick(0);send(SDL_EVENT_FINGER_MOTION,.5f,.45f);
+        send(SDL_EVENT_FINGER_DOWN,.55f,.45f,43);
+        send(SDL_EVENT_FINGER_MOTION,.575f,.45f,43);
+        send(SDL_EVENT_FINGER_UP,.575f,.45f,43);
+        send(SDL_EVENT_FINGER_UP,.5f,.45f);
+        tap(.75f,.09f);assert(!BbOverlay::TouchEditing());
+        const auto word=profile[0].load();
+        assert((word&65535)>14990 && (word&65535)<15010);
+        profile[0]=0;BbSettings::Load();assert(profile[0]==word);
+        for(auto size:{ImVec2(1920,1080),ImVec2(1280,720),ImVec2(2400,1080)}){
+            frame(size.x,size.y);
+            assert(BbOverlay::TouchPadEvent(finger(SDL_EVENT_FINGER_DOWN,.5f,.45f)));
+            frame(size.x,size.y);assert(last_buttons==0x1000);BbOverlay::TouchPadReset();
+        }
+        begin();tap(.45f,.09f);tap(.75f,.09f);assert(!profile[0]);
+        begin();pick(16);send(SDL_EVENT_FINGER_MOTION,.5f,.45f);send(SDL_EVENT_FINGER_UP,.5f,.45f);
+        tap(.75f,.09f);frame();assert(profile[16]);
+        assert(BbOverlay::TouchPadEvent(finger(SDL_EVENT_FINGER_DOWN,.5f,.45f)));
+        BbOverlay::TouchPadEvent(finger(SDL_EVENT_FINGER_MOTION,.525f,.45f));frame();
+        assert(last_sticks[0]>128 && last_sticks[2]==-1);
+        BbOverlay::TouchPadReset();
+        settings.er_classic=!classic;frame();
+        assert(!BbOverlay::TouchPadEvent(finger(SDL_EVENT_FINGER_DOWN,.5f,.45f)));
+        settings.er_classic=classic;BbOverlay::ResetTouchProfile();BbSettings::Save();
+    }
     settings.elden_ring=false;
     // Re-layout at phone/tablet landscape sizes: hit targets follow what is drawn.
     settings.touch_pad_scale=1;

@@ -94,6 +94,7 @@ void SetOpen(bool value) {
     }
     ImGui::GetIO().MouseDrawCursor = value;
 #ifdef __ANDROID__
+    if (!value) CancelTouchEditor();
     if (value) {
         TouchPadReset(); // g2-arm64: the on-screen gamepad lets go while the panel is open
     }

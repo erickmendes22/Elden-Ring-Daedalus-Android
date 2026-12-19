@@ -82,7 +82,15 @@ final class PatchRecipe {
     private static final String SELF_117 = "04fcbad91f1f88c06cbf40121b6a76afd4c8246fe5457f033d1cae7d866bedd5";
     static String eldenFailure = "";
     static final List<String> ELDEN_RESOLUTIONS = List.of(
-        "1920x1080", "1280x720", "1152x648", "1024x576", "896x504", "768x432");
+        "1920x1080", "1280x720", "960x540", "854x480", "640x360");
+
+    static String eldenResolution(String saved) {
+        return saved != null && ELDEN_RESOLUTIONS.contains(saved) ? saved : "1280x720";
+    }
+
+    static String eldenResolutionLabel(String size) {
+        return size.substring(size.indexOf('x') + 1) + "p · " + size.replace('x', '×');
+    }
 
     private static final class EldenWrite {
         final long address;
@@ -105,8 +113,6 @@ final class PatchRecipe {
             new EldenWrite(0x01d05483, "803a000f9547fa", "c647fa000f1f00")),
         DECALS("elden_patch_no_decals", "Disable decals",
             new EldenWrite(0x01d05f39, "803c08000f9507", "c607000f1f4000")),
-        ONE_SHADOW_CASCADE("elden_patch_one_shadow_cascade", "Directional shadows: one cascade",
-            new EldenWrite(0x02d9038b, "c783247c000004000000", "c783247c000001000000")),
         DYNAMIC_SHADOWS("elden_patch_no_dynamic_shadows", "Disable dynamic mesh shadows",
             new EldenWrite(0x02e04eb8, "7425", "6690")),
         MESH_LOD("elden_patch_coarsest_lod", "Use coarsest available mesh LOD",
@@ -134,7 +140,6 @@ final class PatchRecipe {
             case 0x02e84fb6: address = 0x02c90706; break; // bloom
             case 0x01d05483: address = 0x01b0a903; break; // SSAO
             case 0x01d05f39: address = 0x01b0b3b9; break; // decals
-            case 0x02d9038b: address = 0x02b9b87b; break;
             case 0x02e04eb8:
                 // Inverted conditional in 1.17. Take the zero-result epilogue.
                 return new EldenWrite(0x02c1010a, "0f85d0030000", "e9d103000090");

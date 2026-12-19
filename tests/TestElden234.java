@@ -16,6 +16,17 @@ public class TestElden234 {
         catch (IOException expected) {}
     }
     public static void main(String[] args) throws Exception {
+        List<String> sizes=List.of("1920x1080","1280x720","960x540","854x480","640x360");
+        if (!PatchRecipe.ELDEN_RESOLUTIONS.equals(sizes)) throw new AssertionError();
+        for (String size:sizes) {
+            if (!size.equals(PatchRecipe.eldenResolution(size))) throw new AssertionError(size);
+            String label=size.split("x")[1]+"p · "+size.replace('x','×');
+            if (!label.equals(PatchRecipe.eldenResolutionLabel(size))) throw new AssertionError(label);
+        }
+        for (String old:new String[]{null,"","1152x648","1024x576","896x504","768x432"})
+            if (!"1280x720".equals(PatchRecipe.eldenResolution(old))) throw new AssertionError(old);
+        for (PatchRecipe.EldenEffect effect:PatchRecipe.EldenEffect.values())
+            if ("elden_patch_one_shadow_cascade".equals(effect.preference)) throw new AssertionError();
         if(!EldenGrass.LEVELS.equals(List.of(4096,2048))) throw new AssertionError();
         for(int n:new int[]{4096,2048}) {
             byte[] p=patch();

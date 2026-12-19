@@ -22,6 +22,16 @@ float Clamp(float v, float lo, float hi) {
 }
 
 void Set(Values& v, const std::string& key, const std::string& value) {
+    if (key.starts_with("er_layout_")) {
+        for(int style=0;style<2;++style)for(int i=0;i<18;++i) {
+            if(key!="er_layout_"+std::to_string(style)+"_"+std::to_string(i))continue;
+            char* end=nullptr;
+            auto word=std::strtoull(value.c_str(),&end,16);
+            if(end!=value.c_str() && !*end && !(word>>48))v.er_layout[style][i]=word;
+            return;
+        }
+        return;
+    }
     const float f = float(std::atof(value.c_str()));
     const int i = std::atoi(value.c_str());
     if (key == "upscaler") {
@@ -120,6 +130,7 @@ Values& Get() {
 
 void Load() {
     auto& v = Get();
+    for(auto& profile:v.er_layout)for(auto& entry:profile)entry=0;
     for (int e = 0; e < EffectCount; ++e) {
         v.effects[e] = Effects[e].default_on;
     }
@@ -137,6 +148,7 @@ void Load() {
         std::fclose(file);
         std::printf("Settings: %s\n", Path());
     }
+    ++v.er_layout_revision;
     // Environment overrides (scripts, A/B tests).
     if (const char* env = std::getenv("BB_UPSCALER")) {
         v.upscaler = UpscalerOff;
@@ -252,6 +264,9 @@ void Save() {
                  v.frame_gen_multiplier.load());
     std::fprintf(file, "lsfg_flow_scale=%d\nlsfg_fp16=%d\n", v.lsfg_flow_scale.load(), int(v.lsfg_fp16.load()));
     std::fprintf(file,"fullscreen=%d\n",int(v.fullscreen.load()));
+    if(v.elden_ring)for(int style=0;style<2;++style)for(int i=0;i<18;++i)
+        if(auto word=v.er_layout[style][i].load())
+            std::fprintf(file,"er_layout_%d_%d=%llx\n",style,i,static_cast<unsigned long long>(word));
     if (v.elden_ring) std::fprintf(file,"er_classic=%d\n",int(v.er_classic.load()));
     std::fprintf(file,"touch_mobile=%d\nhud_mode=%d\nhud_position=%d\nhud_scale=%.2f\n",int(v.touch_mobile.load()),v.hud_mode.load(),v.hud_position.load(),v.hud_scale.load());
     // Read by run.sh at start.
