@@ -195,6 +195,8 @@ jobs:
           timeout 20s "$RUNNER_TEMP/elden-aot-profile"
           javac -d "$RUNNER_TEMP/er-prx" android/scripts/g2/game_app/AotBootImage.java tests/TestEldenAotPaths.java
           java -cp "$RUNNER_TEMP/er-prx" dev.unchartedg2.game.TestEldenAotPaths
+          javac -d "$RUNNER_TEMP/er-prx" android/scripts/g2/game_app/AotCommand.java tests/TestEldenAotCommands.java
+          java -cp "$RUNNER_TEMP/er-prx" dev.unchartedg2.game.TestEldenAotCommands
       - name: Validate copy completion and owner handoff
         shell: bash
         run: |

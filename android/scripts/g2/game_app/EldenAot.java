@@ -20,10 +20,6 @@ final class EldenAot {
     private static final String[] BUNDLE = {
         "helpers-aarch64.o", "libbbcpu-stub.so", "libm.so", "libclang_rt.builtins-aarch64-android.a"
     };
-    // Leave worker and shard counts to the compiler memory planner for new builds.
-    private static final List<String> FLAGS = Arrays.asList(
-            "--target", "aarch64", "--host", "armv8.2", "--resume-entries",
-            "--no-callee-saved", "--no-nice", "--progress", "--resume");
     private static final Pattern TRAPS = Pattern.compile("units with bbr_trap \\(unsupported ops\\):\\s*(\\d+)");
     static String hash(Path p)throws IOException {return hash(p,null);}
     static String hash(Path p, Job job)throws IOException {
@@ -147,30 +143,26 @@ final class EldenAot {
             starts.addAll(extra);
         }
         List<String> pcs=AotEntryCoverage.write(entries,starts,empty);
-        Files.deleteIfExists(lib);Files.deleteIfExists(work.resolve("libeldenaot.json"));
-        Path stats=work.resolve("compile.txt"),map=work.resolve("unit-map.txt");
-        Files.deleteIfExists(stats);Files.deleteIfExists(map);
-        List<String> cmd=new ArrayList<>(Arrays.asList(compiler.toString(),"--boot",input.toString(),
-            "--game-dir",game.getAbsolutePath(),"--json",work.resolve("libeldenaot.json").toString(),
-            "--so",lib.toString(),"--stats",stats.toString(),"--bundle-dir",bundle.toString(),
-            "--dump-units",map.toString(),"--extra-entries",entries.toString(),"--check-entries",String.join(",",pcs)));
-        cmd.addAll(FLAGS);
-        if(slow)cmd.addAll(Arrays.asList("-O2","--jobs","2","--shards","64"));
-        else cmd.add("-O0");
-        // Only skip discovery on resume when the compiler, image and entry set match.
-        Path checked=work.resolve("preflight.ok");
+        AotCommand commands=new AotCommand(compiler,game.toPath(),work,pcs,slow);
+        Path checked=work.resolve("preflight.ok"),probeMap=work.resolve("preflight-units.txt");
         String imageHash=hash(input,job);
-        String identity=digest+imageHash+hash(entries,job)+hash(work.resolve("link.json"),job);
+        String identity="entries-v2:"+digest+imageHash+hash(entries,job)+hash(work.resolve("link.json"),job);
         if(!Files.isRegularFile(checked)||!identity.equals(readText(checked))){
-            List<String> probe=new ArrayList<>(cmd);
-            probe.add("--units-only");
-            execute(probe,work,progress,job,true,"Verificando entradas ARM64");
-            AotEntryCoverage.requireUnits(entries,map);
-            Files.write(checked,identity.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
-            Files.deleteIfExists(map);
-            Files.deleteIfExists(stats);
+            Files.deleteIfExists(checked);
+            Files.deleteIfExists(probeMap);
+            try {
+                execute(commands.inspect(),work,progress,job,true,"Verificando entradas ARM64");
+                requireOutput(probeMap,"Verificação");
+                AotEntryCoverage.requireUnits(entries,probeMap);
+                job.check();
+                Files.write(checked,identity.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            } finally {Files.deleteIfExists(probeMap);}
         }
-        execute(cmd,work,progress,job,false,slow?"ARM64 O2":"ARM64 rápido");
+        job.check();
+        Path[] outputs={lib,work.resolve("libeldenaot.json"),work.resolve("compile.txt"),work.resolve("unit-map.txt")};
+        for(Path file:outputs)Files.deleteIfExists(file);
+        execute(commands.compile(),work,progress,job,false,slow?"ARM64 O2":"ARM64 rápido");
+        for(Path file:outputs)requireOutput(file,"Compilação ARM64");
         job.check();
         String libHash=hash(lib,job);
         long n=verifiedUnits(work,libHash);
@@ -185,6 +177,11 @@ final class EldenAot {
         return work.toFile();
     }
 
+    private static void requireOutput(Path file,String stage)throws IOException {
+        if(!Files.isRegularFile(file)||!Files.isReadable(file)||Files.size(file)==0)
+            throw new IOException(stage+" não gerou um arquivo válido: "+file.getFileName());
+    }
+
     private static void execute(List<String> cmd, Path work, Consumer<String> progress, Job job,
                                 boolean probe, String stage)throws Exception {
         job.check();
@@ -193,11 +190,12 @@ final class EldenAot {
         job.attach(p);
         long previous=System.nanoTime()-250000000L;
         boolean done=false;
-        String error="";
+        String error="",last="";
         try(BufferedReader r=new BufferedReader(new InputStreamReader(p.getInputStream()));
             PrintWriter log=new PrintWriter(work.resolve(probe?"preflight.log":"compiler.log").toFile())){
             for(String line;(line=r.readLine())!=null;){
                 log.println(line);
+                if(!line.isEmpty()&&!line.startsWith("BBR-"))last=line;
                 if(line.startsWith("BBR-PROGRESS ") && System.nanoTime()-previous>=250000000L) {
                     previous=System.nanoTime();
                     progress.accept(stage+" · "+line.substring(13));
@@ -207,7 +205,8 @@ final class EldenAot {
             }
             int result=p.waitFor();
             job.check();
-            if(result!=0 || (!probe&&!done) || !error.isEmpty())throw new IOException(stage+" ("+result+") "+error);
+            if(result!=0 || (!probe&&!done) || !error.isEmpty())throw new IOException(stage+" ("+result+") "+
+                (!error.isEmpty()?error:!last.isEmpty()?last:"sem confirmação de conclusão"));
         }finally{job.finish(p);}
     }
 }
