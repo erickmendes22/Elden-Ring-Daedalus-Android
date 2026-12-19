@@ -193,6 +193,8 @@ jobs:
           g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread -Isrc -fsanitize=undefined -fno-sanitize-recover=all \
             tests/test_elden_aot_profile.cpp -o "$RUNNER_TEMP/elden-aot-profile"
           timeout 20s "$RUNNER_TEMP/elden-aot-profile"
+          javac -d "$RUNNER_TEMP/er-prx" android/scripts/g2/game_app/AotBootImage.java tests/TestEldenAotPaths.java
+          java -cp "$RUNNER_TEMP/er-prx" dev.unchartedg2.game.TestEldenAotPaths
       - name: Validate copy completion and owner handoff
         shell: bash
         run: |

@@ -16,6 +16,17 @@ import java.util.TreeSet;
 
 /** Convert the named loader image to bb-recomp's input without changing the runtime image. */
 final class AotBootImage {
+    // --game-dir already sets the compiler PRX root to <game>/sce_module.
+    private static final String[] PRX={"libc.prx","libSceFios2.prx","libSceNpCppWebApi.prx"};
+    static void checkGameFiles(Path game)throws IOException {
+        checkFile(game.resolve("eboot.bin"));
+        Path modules=game.resolve("sce_module");
+        for(String name:PRX)checkFile(modules.resolve(name));
+    }
+    private static void checkFile(Path file)throws IOException {
+        if(!Files.isRegularFile(file)||!Files.isReadable(file)||Files.size(file)==0)
+            throw new IOException("Arquivo ausente ou ilegível: "+file);
+    }
     private static final long PAGE_SIZE = 4096;
     private static final long PATCH_BASE = 0x400000;
     private static final int MAX_PATCHES = 10000;
@@ -105,8 +116,7 @@ final class AotBootImage {
             }
             for (long value : header) put(dst, value);
             List<String> names = new ArrayList<>();
-            String[] prx={"libc.prx","libSceFios2.prx","libSceNpCppWebApi.prx"};
-            if(modules!=3)throw new IOException("AOT requer os três módulos do Elden Ring");
+            if(modules!=PRX.length)throw new IOException("AOT requer os três módulos do Elden Ring");
             List<Long> starts=new ArrayList<>();
             starts.add(entry);
             for(int i=0;i<modules;i++) {
@@ -115,7 +125,7 @@ final class AotBootImage {
                     throw new IOException("Módulo vinculado fora da imagem");
                 starts.add(init);
                 put(dst,base);put(dst,bytes);put(dst,init);copy(src,dst,32);
-                names.add("{\"file\":\"sce_module/"+prx[i]+"\"}");
+                names.add("{\"file\":\""+PRX[i]+"\"}");
             }
             long bindings = count(src, imports);
             put(dst, bindings);

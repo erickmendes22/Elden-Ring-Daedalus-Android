@@ -131,11 +131,7 @@ final class EldenAot {
         }
         Files.deleteIfExists(ready);
         job.check();
-        for(String name:new String[]{"eboot.bin","sce_module/libc.prx","sce_module/libSceFios2.prx","sce_module/libSceNpCppWebApi.prx"}){
-            File source=new File(game,name);
-            if(!source.isFile()||!source.canRead()||source.length()==0)
-                throw new IOException("Arquivo ausente ou ilegível: "+name);
-        }
+        AotBootImage.checkGameFiles(game.toPath());
         Path bundle=Files.createDirectories(work.resolve("bundle"));
         for(String file:BUNDLE)try(InputStream in=ctx.getAssets().open("aot/bundle/"+file)){
             Files.copy(in,bundle.resolve(file),StandardCopyOption.REPLACE_EXISTING);
@@ -164,7 +160,7 @@ final class EldenAot {
         // Only skip discovery on resume when the compiler, image and entry set match.
         Path checked=work.resolve("preflight.ok");
         String imageHash=hash(input,job);
-        String identity=digest+imageHash+hash(entries,job);
+        String identity=digest+imageHash+hash(entries,job)+hash(work.resolve("link.json"),job);
         if(!Files.isRegularFile(checked)||!identity.equals(readText(checked))){
             List<String> probe=new ArrayList<>(cmd);
             probe.add("--units-only");
