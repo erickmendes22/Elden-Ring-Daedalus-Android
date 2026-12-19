@@ -38,4 +38,11 @@ edit('    s->gregs[RSP] = sp + 8;','''    er_host=parent;
         return;
     }
     s->gregs[RSP] = sp + 8;''')
+# Keep the failing transfer and guest stack in the exported session log too.
+edit('        MissLogWrite(line, size_t(std::min<int>(m, int(sizeof line) - 1)));', r'''        if (m > 0) {
+            const auto n = size_t(std::min<int>(m, int(sizeof line) - 1));
+            MissLogWrite(line, n);
+            if (inside && !panic)
+                std::fprintf(stderr, "AOT transfer: %.*s", int(n), line);
+        }''')
 p.write_text(s.replace("Driveclub","Elden Ring"))

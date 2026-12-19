@@ -4,8 +4,8 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 dest=$1
-export BB_NDK=${NDK:?} BB_JOBS=${BB_JOBS:-4} BB_RECOMP_VERSION=1.3.0-elden1
-key=$(cd "$here"; sha256sum build_elden_compiler.sh patch_elden.py elden_masked.h ../../../tests/test_elden_pcmp.cpp "$BB_NDK/source.properties" | sha256sum | cut -d' ' -f1)
+export BB_NDK=${NDK:?} BB_JOBS=${BB_JOBS:-4} BB_RECOMP_VERSION=1.3.0-elden2
+key=$(cd "$here"; sha256sum build_elden_compiler.sh patch_elden.py elden_masked.h elden_tables.patch ../../../tests/test_elden_jump_tables.cpp ../../../tests/test_elden_pcmp.cpp "$BB_NDK/source.properties" | sha256sum | cut -d' ' -f1)
 if [[ -f $dest/key && $(cat "$dest/key") == "$key" ]] &&
     (cd "$dest" && sha256sum -c checksums); then exit 0; fi
 build=$(mktemp -d)
@@ -26,6 +26,9 @@ HASH
 python3 patch_recompiler_tso.py .
 python3 patch_recompiler_vpcmpistrx.py .
 python3 "$here/patch_elden.py" .
+git apply "$here/elden_tables.patch"
+g++ -O2 -std=c++20 -Isrc "$here/../../../tests/test_elden_jump_tables.cpp" src/jumptable.cpp -o test-tables
+./test-tables
 cc -O2 -ffp-contract=off -c helpers/bbr_x87_all.c -o helpers.o
 g++ -O2 -std=c++17 -msse4.2 "$here/../../../tests/test_elden_pcmp.cpp" helpers.o -lm -o test-compare
 ./test-compare
@@ -55,7 +58,7 @@ BB_SKIP_BUILD=1 bash arm64/package-android.sh
 mkdir -p "$dest"
 cp -r out/android/{libbbrecomp.so,bundle,licenses,VERSION} "$dest/"
 cd "$dest"
-grep -aqF 4-elden-mask libbbrecomp.so
+grep -aqF 5-elden-jumps libbbrecomp.so
 grep -aqF bbr_vpcmpestrx bundle/helpers-aarch64.o
 sha256sum libbbrecomp.so bundle/* licenses/* VERSION > checksums
 echo "$key" > key

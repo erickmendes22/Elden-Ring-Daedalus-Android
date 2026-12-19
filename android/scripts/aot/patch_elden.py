@@ -32,7 +32,7 @@ edit('lower_ops.cpp', '  case OP_LOADMEM: {', '''  case OP_VLOADVECTORMASKED:
   }
   case OP_LOADMEM: {''')
 edit('version.h', '#define BBR_COMPILER_VERSION "3-tlou-string"',
-     '#define BBR_COMPILER_VERSION "4-elden-mask"')
+     '#define BBR_COMPILER_VERSION "5-elden-jumps"')
 
 # The implicit and explicit SSE4.2 instructions share aggregation and flags.
 # FEX encodes REX.W in control bit 8. Use unsigned arithmetic for INT_MIN.

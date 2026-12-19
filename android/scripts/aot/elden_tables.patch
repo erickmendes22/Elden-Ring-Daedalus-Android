@@ -1,0 +1,191 @@
+--- a/src/jumptable.cpp
++++ b/src/jumptable.cpp
+@@ -31,6 +31,14 @@
+ }
+ 
+ // Control-flow helpers over the sorted instruction list.
++bool insideInstruction(const std::vector<Ins>& ins, uint64_t target) {
++  auto next = std::upper_bound(ins.begin(), ins.end(), target,
++      [](uint64_t t, const Ins& i) { return t < i.pc; });
++  if (next == ins.begin()) return false;
++  const auto& prev = *std::prev(next);
++  return target > prev.pc && target < prev.pc + prev.size;
++}
++
+ struct Flow {
+   const std::vector<Ins>& ins;
+   std::unordered_map<uint64_t, size_t> idxOf;                 // pc -> index
+@@ -125,7 +133,7 @@
+         // (`cmp rax, 11 ; mov rdx, [rbp-0x680] ; ja default`), as long as they do not write the compared register.
+         const Ins* q = nullptr;
+         uint32_t between = 0;
+-        for (size_t b = at, back = 0; b > 0 && back < 8; --b, ++back) {
++        for (size_t b = at, back = 0; b > 0 && back < 32; --b, ++back) {
+           const Ins& pi = ins[b - 1];
+           if (pi.pc + pi.size != ins[b].pc) break;
+           if (pi.kind == K::Cmp) { q = &pi; break; }
+@@ -171,18 +179,24 @@
+     // too large: `and idx, 31` for a table of 13 entries; the next object in .text follows the table), and at the
+     // start of another table of the function (the next `lea base, [rip+T]` target above this one: a scan without a
+     // bound would read the next table as more entries, against the wrong base) or at the end of the function.
+-    uint64_t stop = env.hi;
++    if (j.table < baseVal && disp >= 0) { j.why = Why::BadTable; out.push_back(std::move(j)); continue; }
++    // A rel32 table may follow the function (or live in .rodata).
++    // The reader enforces the mapped segment limit. Keep case PCs in [lo,hi).
++    uint64_t stop = j.table >= env.hi ? UINT64_MAX : env.hi;
+     for (const Ins& l : ins)
+       if (l.kind == K::Lea && l.src.k == Op::Mem && l.src.rip && l.src.base < 0 && l.dst.k == Op::Reg) {
+         const uint64_t a = l.pc + l.size + l.src.imm;
+         if (a > j.table && a < stop) stop = a;
+       }
+     for (uint32_t e = 0; e < want; ++e) {
+-      if (j.table + 4ull * e + 4 > stop) break;
++      if (stop - j.table < 4ull * (e + 1)) break;
+       int32_t v;
+       if (!env.readS32(j.table + 4ull * e, v)) break;
+       const uint64_t target = baseVal + (int64_t)v;
+       if (target < env.lo || target >= env.hi) break;
++      // A speculative scan can reach the following table. An offset
++      // into the middle of an already decoded instruction is not a case.
++      if (!haveBound && insideInstruction(ins, target)) break;
+       t.push_back(target); ++read;
+     }
+     j.entries = read;
+@@ -193,6 +207,65 @@
+     j.why = haveBound && read == want ? Why::Resolved : Why::NoBound; // NoBound with targets: the table was scanned to its first non-target entry
+     out.push_back(std::move(j));
+   }
++  // A base may be hoisted into a predecessor or copied away immediately
++  // before MOVSXD replaces it. Only seed blocks, never replace the dynamic
++  // target. Keep the granular dispatch path for these unproven bounds.
++  for (auto& j : out) {
++    if (j.why != Why::NoBase && j.why != Why::NoLoad) continue;
++    const size_t at = w.idxOf.at(j.pc);
++    const Ins& jump = ins[at];
++    const uint64_t adjacent = j.pc + jump.size;
++    int reg = -1;
++    size_t k = at;
++    for (unsigned n = 0; n < 12 && k; ++n) {
++      const Ins& p = ins[k-1];
++      if (p.pc + p.size != ins[k].pc || p.kind == K::Jmp || p.kind == K::JmpInd ||
++          p.kind == K::Call || p.kind == K::CallInd || p.kind == K::Ret) break;
++      --k;
++      if (p.kind == K::Movsxd && p.dst.k == Op::Reg && p.dst.reg == jump.src.reg &&
++          p.src.k == Op::Mem && p.src.scale == 4 && p.src.index >= 0 && p.src.imm == 0) {
++        reg = p.src.base;
++        break;
++      }
++    }
++    if (reg < 0) continue;
++    uint64_t candidate = 0;
++    bool ambiguous = false;
++    std::vector<uint64_t> cases;
++    for (const auto& l : ins) {
++      if (l.kind != K::Lea || !l.src.rip || l.dst.k != Op::Reg || l.dst.reg != reg) continue;
++      const uint64_t a = l.pc + l.size + l.src.imm;
++      if (a < env.hi || a == candidate || a > UINT64_MAX - 4ull * MaxEntries) continue;
++      uint64_t stop = a + 4ull * MaxEntries;
++      for (const auto& other : ins) {
++        if (other.kind != K::Lea || !other.src.rip) continue;
++        uint64_t next = other.pc + other.size + other.src.imm;
++        if (next > a && next < stop) stop = next;
++      }
++      std::vector<uint64_t> found;
++      for (uint64_t pos = a; stop - pos >= 4; pos += 4) {
++        int32_t delta;
++        if (!env.readS32(pos, delta)) break;
++        const uint64_t target = a + int64_t(delta);
++        if (target < env.lo || target >= env.hi) break;
++        if (insideInstruction(ins, target)) break;
++        found.push_back(target);
++      }
++      if (found.size() < 2 || std::find(found.begin(),found.end(),adjacent) == found.end()) continue;
++      if (candidate) { ambiguous = true; break; }
++      candidate = a;
++      cases = std::move(found);
++    }
++    if (ambiguous || !candidate) continue;
++    const auto count = cases.size();
++    std::sort(cases.begin(), cases.end());
++    cases.erase(std::unique(cases.begin(), cases.end()), cases.end());
++    if (cases.size() < 2) continue;
++    j.table = candidate;
++    j.entries = count;
++    j.targets = std::move(cases);
++    j.why = Why::NoBound;
++  }
+   return out;
+ }
+ 
+--- a/src/lifter.cpp
++++ b/src/lifter.cpp
+@@ -441,7 +441,17 @@
+     }
+   jt::Env env;
+   env.lo = lo; env.hi = hi;
+-  env.readS32 = [this](uint64_t a, int32_t& v) { if (a < imgLo || a + 4 > imgHi) return false; memcpy(&v, (const void*)a, 4); return true; };
++  env.readS32 = [this](uint64_t a, int32_t& v) {
++    if (a < imgLo || a >= imgHi || imgHi - a < 4) return false;
++    const uint64_t offset = a - img.base;
++    for (const auto& sg : img.loads) {
++      if ((sg.flags & 6) != 4 || offset < sg.vaddr || sg.filesz < 4 ||
++          offset - sg.vaddr > sg.filesz - 4) continue;
++      memcpy(&v, reinterpret_cast<const void*>(a), 4);
++      return true;
++    }
++    return false;
++  };
+   auto r = jt::analyze(ins, env);
+   for (auto& j : r) {
+     if (j.why == jt::Why::Resolved && !j.targets.empty()) { fnJumps[j.pc] = j; continue; }
+@@ -479,7 +489,7 @@
+   OD.ResetWorkingList();
+   // Decode; every round that finds switch tables adds their case targets as block entries and decodes again.
+   {
+-    std::set<uint64_t> seeds;
++    std::set<uint64_t> seeds, tableSeeds;
+     for (int round = 0;; ++round) {
+       decode(GuestRIP, lo, hi, seeds);
+       if (!opt.switchTables && !opt.retTwiceTargets && !opt.collectTargets) break;
+@@ -493,10 +503,18 @@
+       // Branches the decoder does not follow (more than 4 pages ahead, ...) but that land inside this function.
+       for (uint64_t t : external)
+         if (t >= lo && t < hi && !have.count(t) && seeds.insert(t).second) more = true;
++      // A later round may reveal a neighbouring table and shorten a scan.
++      // Drop speculative case starts that are no longer referenced, otherwise
++      // a stale start in an immediate can split a real instruction.
++      std::set<uint64_t> next;
+       for (auto& j : g.jumps)
+-        for (uint64_t t : j.targets)
+-          if (!onlyBounded || j.why == jt::Why::Resolved)
+-          if (!have.count(t) && seeds.insert(t).second) more = true;
++        if (!onlyBounded || j.why == jt::Why::Resolved)
++          next.insert(j.targets.begin(), j.targets.end());
++      for (uint64_t t : tableSeeds)
++        if (!next.count(t) && !external.count(t) && seeds.erase(t)) more = true;
++      for (uint64_t t : next)
++        if (!have.count(t) && seeds.insert(t).second) more = true;
++      tableSeeds.swap(next);
+       if (!more || round >= 7) break;
+       Dec.DelayedDisownBuffer();
+     }
+@@ -740,10 +758,18 @@
+           for (uint64_t a : mine) if (claimed.insert(a).second) meta.insts.push_back(a);
+         }
+         for (auto& c : gu.cover) meta.end = std::max(meta.end, c.second - impl_->img.base);
++        // Report only switch destinations actually emitted in this unit.
++        // Secondary units may see the table without decoding all its blocks.
++        std::set<uint64_t> decoded;
++        if (!gu.jumps.empty())
++          for (auto [node, hdr] : IR.GetBlocks())
++            decoded.insert(IR.GetHeader()->OriginalRIP + hdr->C<IR::IROp_CodeBlock>()->GuestEntryOffset);
+         for (auto& j : gu.jumps) {
+           if (j.targets.empty()) continue;
+           SwitchInfo sw {j.pc - impl_->img.base, {}};
+-          for (uint64_t t : j.targets) sw.targets.push_back(t - impl_->img.base);
++          for (uint64_t t : j.targets)
++            if (decoded.count(t)) sw.targets.push_back(t - impl_->img.base);
++          if (sw.targets.empty()) continue;
+           meta.switches.push_back(std::move(sw));
+         }
+         sink->unit(entry - impl_->img.base, extra, &IR, meta);
