@@ -5150,5 +5150,31 @@
     "zh": "ZeroFG 不可用。仅显示真实帧。",
     "tr": "ZeroFG kullanılamıyor. Yalnızca gerçek kareler.",
     "pl": "ZeroFG niedostępne. Tylko rzeczywiste klatki."
+  },
+  "Hybrid AOT · ARM64 (experimental)": {
+    "pt": "AOT híbrido · ARM64 (experimental)",
+    "es": "AOT híbrido · ARM64 (experimental)",
+    "fr": "AOT hybride · ARM64 (expérimental)",
+    "de": "Hybrides AOT · ARM64 (experimentell)",
+    "it": "AOT ibrido · ARM64 (sperimentale)",
+    "ru": "Гибридный AOT · ARM64 (экспериментальный)",
+    "ja": "ハイブリッド AOT · ARM64（試験機能）",
+    "ko": "하이브리드 AOT · ARM64 (실험적)",
+    "zh": "混合 AOT · ARM64（实验性）",
+    "tr": "Karma AOT · ARM64 (deneysel)",
+    "pl": "Hybrydowy AOT · ARM64 (eksperymentalny)"
+  },
+  "Learns blocks on first launch. Precompiles them before play on later launches. FEX handles the rest.": {
+    "pt": "Aprende blocos na primeira execução. Nas próximas, pré-compila antes de jogar. O FEX executa os demais.",
+    "es": "Registra bloques en el primer inicio y los precompila en los siguientes. FEX ejecuta el resto.",
+    "fr": "Identifie les blocs au premier lancement et les précompile aux suivants. FEX exécute le reste.",
+    "de": "Erfasst Blöcke beim ersten Start und kompiliert sie bei späteren Starts vorab. FEX übernimmt den Rest.",
+    "it": "Registra i blocchi al primo avvio e li precompila agli avvii successivi. FEX esegue gli altri.",
+    "ru": "При первом запуске запоминает блоки, а при следующих компилирует их заранее. Остальные выполняет FEX.",
+    "ja": "初回起動時にブロックを記録し、次回以降は事前にコンパイルします。残りは FEX が実行します。",
+    "ko": "처음 실행할 때 블록을 기록하고 다음 실행부터 미리 컴파일합니다. 나머지는 FEX가 실행합니다.",
+    "zh": "首次启动时记录代码块，之后启动时提前编译。其余部分由 FEX 执行。",
+    "tr": "İlk açılışta blokları kaydeder ve sonraki açılışlarda önceden derler. Kalanları FEX çalıştırır.",
+    "pl": "Zapisuje bloki przy pierwszym uruchomieniu, a przy kolejnych kompiluje je z wyprzedzeniem. Resztę wykonuje FEX."
   }
 }
