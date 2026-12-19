@@ -11,9 +11,9 @@ import java.util.regex.*;
 import org.json.*;
 final class EldenAot {
     private static final String LIBRARY = "libeldenaot.so";
-    private static final String COMPILER_VERSION = "3-tlou-string";
+    private static final String COMPILER_VERSION = "4-elden-mask";
     // The ARM64 optimization level is part of the prepared library's identity.
-    private static final int AOT_CACHE_REVISION = 47;
+    private static final int AOT_CACHE_REVISION = 48;
     static File root(Context ctx) {
         return new File(ctx.getFilesDir(),"er-native-"+AOT_CACHE_REVISION);
     }
@@ -52,6 +52,7 @@ final class EldenAot {
             if (meta.optInt("abi_version") != 2 || units <= 0 || meta.optLong("so_size") != Files.size(library) ||
                     !COMPILER_VERSION.equals(meta.optString("compiler_version")) ||
                     !meta.optString("so_sha256").equals(libraryHash) || !traps.find() ||
+                    !stats.contains("units " + units + " (lift failures 0)") ||
                     stats.contains("LoadMemTSO") || stats.contains("StoreMemTSO")) {
                 throw new IOException("O cache AOT falhou na validação do ABI, SHA-256 ou relatório");
             }
