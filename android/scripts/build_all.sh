@@ -151,6 +151,9 @@ fi
 unset ER_BBR_SRC
 if [ "$ELDEN_RING" = 1 ] && [ "$BB_GUEST_BACKEND" = FEX ]; then
     bash "$HERE/stage_elden_aot.sh"
+    # Cache and verify the source-built compiler with the native dependencies.
+    aot_stage="$WORK/elden-bbr/out/android-aot"
+    echo "$(cat "$aot_stage/assets/aot/upstream.sha256")  $aot_stage/jniLibs/arm64-v8a/libbbrecomp.so" | sha256sum -c -
     export ER_BBR_SRC="$WORK/elden-bbr/src"
 fi
 echo "== the loader, the renderer, the launcher's library"

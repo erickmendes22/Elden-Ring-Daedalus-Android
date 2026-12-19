@@ -102,8 +102,13 @@ final class EldenAot {
         job.check();
         Path compiler=Paths.get(ctx.getApplicationInfo().nativeLibraryDir,"libbbrecomp.so");
         String digest=hash(compiler,job);
-        if(!digest.equals("a42fcf9c813a3da652b607c9b49a425e227ac40171842018b19d663c7406c78d"))
-            throw new IOException("Compilador ARM64 incompatível");
+        // The digest and executable ship together in the signed APK. The digest
+        // changes when the pinned compiler or its lowering is rebuilt.
+        try (BufferedReader expected = new BufferedReader(new InputStreamReader(
+                ctx.getAssets().open("aot/upstream.sha256"), java.nio.charset.StandardCharsets.US_ASCII))) {
+            if (!digest.equals(expected.readLine()) || expected.readLine() != null)
+                throw new IOException("Compilador ARM64 incompatível");
+        }
         String bootHash=hash(boot.toPath(),job), patchHash=patches==null?"none":hash(patches.toPath(),job);
         job.check();
         Path legacy=root(ctx).toPath().resolve(bootHash).resolve(patchHash);
