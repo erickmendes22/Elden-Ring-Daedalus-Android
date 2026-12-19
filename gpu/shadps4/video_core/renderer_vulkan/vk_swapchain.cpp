@@ -3,6 +3,10 @@
 
 #include <algorithm>
 #include <cstdlib>
+#if defined(__ANDROID__) && defined(BB_ELDEN_STANDALONE)
+#include <android/native_window.h>
+#include <dlfcn.h>
+#endif
 #include "video_core/renderer_vulkan/elden_perf.h"
 #include <limits>
 #include <chrono>
@@ -324,6 +328,26 @@ void Swapchain::FindPresentFormat() {
     }
 
     UNREACHABLE_MSG("Unable to find required swapchain format!");
+}
+
+void Swapchain::SetInterpolation(bool enabled) {
+#if defined(__ANDROID__) && defined(BB_ELDEN_STANDALONE)
+    if(interpolation==enabled && rate_window==surface_window)return;
+    const bool changed=interpolation!=enabled;
+    interpolation=enabled;
+    rate_window=surface_window;
+    using Hint=int(*)(ANativeWindow*,float,int8_t);
+    static auto hint=reinterpret_cast<Hint>(dlsym(RTLD_DEFAULT,"ANativeWindow_setFrameRate"));
+    const char* hz=std::getenv("BB_ER_DISPLAY_HZ");
+    if(hint && surface_window && (changed || enabled))
+        hint(static_cast<ANativeWindow*>(surface_window),enabled && hz ? std::atof(hz) : 0.f,0);
+    if(changed){
+        const auto old=present_mode;
+        if(enabled)present_mode=vk::PresentModeKHR::eFifo;
+        else FindPresentMode();
+        if(old!=present_mode)Recreate(width,height);
+    }
+#endif
 }
 
 void Swapchain::FindPresentMode() {

@@ -52,6 +52,9 @@
 
 #include "video_core/renderer_vulkan/elden_loss.h"
 
+#if defined(__ANDROID__) && defined(BB_ELDEN_STANDALONE)
+#include "elden_zerofg.h"
+#endif
 namespace Vulkan {
 
 bool CanBlitToSwapchain(const vk::PhysicalDevice physical_device, vk::Format format) {
@@ -866,6 +869,18 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
     if (window.GetWidth() < window.GetHeight()) { free_frame(); return; }
 #endif
     const u64 revision=window.SurfaceRevision();
+#if defined(__ANDROID__) && defined(BB_ELDEN_STANDALONE)
+    auto& options=BbSettings::Get();
+    const unsigned requested=options.zero_factor.load();
+    if(requested>1 && !zero)zero=std::make_unique<ZeroFrameGenerator>(instance);
+    if(zero){
+        zero->Select(present_scheduler,requested);
+        if(revision!=window_surface_revision || !is_game_frame || is_reusing_frame)
+            zero->history.sequence=0;
+        swapchain.SetInterpolation(requested>1 && !zero->failed && instance.SupportsZeroFG());
+        if(!swapchain.SurfaceReady()){free_frame();return;}
+    }
+#endif
     if (window.GetWidth() != swapchain.GetWidth() || window.GetHeight() != swapchain.GetHeight() ||
         revision != window_surface_revision) {
         swapchain.Recreate(window.GetWidth(), window.GetHeight());
@@ -954,6 +969,36 @@ bool Presenter::PresentImage(Frame* frame, vk::Image image, bool last, bool orig
         }
     }
 
+#if defined(__ANDROID__) && defined(BB_ELDEN_STANDALONE)
+    if(zero && original && last && zero->factor>1){
+        auto& fg=*zero;
+        const unsigned count=fg.Begin(present_scheduler,*frame,FrameGenerator::ColorFormat,!frame->is_hdr);
+        for(unsigned phase=1;phase<count;++phase){
+            { std::scoped_lock lock{free_mutex}; if(free_queue.empty()) break; }
+            if(!fg.Generate(present_scheduler,phase))break;
+            // Each phase consumes one acquired image. FIFO supplies the display clock.
+            // The original submission alone retires the game's frame fence.
+            const bool ok=SubmitImage(frame,vk::Image{fg.output.image},false,false,
+                vk::ImageView{fg.bgra?fg.swapped:fg.output.view},fg.output.width,fg.output.height);
+            if(!acquire_image()){
+                present_scheduler.Finish();
+                fg.history.sequence=0;
+                return false;
+            }
+            if(!ok)break;
+        }
+        BbSettings::Get().zero_unavailable=fg.failed || frame->is_hdr;
+        if(!frame->is_hdr)fg.Remember();
+    }
+#endif
+    return SubmitImage(frame,image,last,original);
+}
+
+bool Presenter::SubmitImage(Frame* frame, vk::Image image, bool last, bool original,
+                            vk::ImageView generated_view, u32 source_width, u32 source_height) {
+    const bool track_acquire=BbSettings::Get().elden_ring;
+    if(!source_width)source_width=frame->width;
+    if(!source_height)source_height=frame->height;
     // Reset fence for queue submission. Do it here instead of GetRenderFrame() because we may
     // skip frame because of slow swapchain recreation. If a frame skip occurs, we skip signal
     // the frame's present fence and future GetRenderFrame() call will hang waiting for this frame.
@@ -985,6 +1030,7 @@ bool Presenter::PresentImage(Frame* frame, vk::Image image, bool last, bool orig
         const vk::Extent2D logical = swapchain.LogicalExtent();
         SetExpectedGameSize(s32(logical.width), s32(logical.height));
         vk::ImageView input_view = frame->raw_bgra ? frame->rb_view : frame->image_view;
+        if(generated_view)input_view=generated_view;
         for (const auto& generated : frame->generated) {
             if (generated.image && generated.image == image) {
                 input_view = generated.view;
@@ -1190,7 +1236,7 @@ bool Presenter::PresentImage(Frame* frame, vk::Image image, bool last, bool orig
                                vk::DependencyFlagBits::eByRegion, clear_done, {}, {});
         cmdbuf.blitImage(image, vk::ImageLayout::eTransferSrcOptimal, swapchain_image,
                          vk::ImageLayout::eTransferDstOptimal,
-                         MakeImageBlitFit(frame->width, frame->height, extent.width, extent.height),
+                         MakeImageBlitFit(source_width, source_height, extent.width, extent.height),
                          vk::Filter::eLinear);
         // bbport: the settings menu / FPS counter over the frame, at display resolution.
         BbOverlay::NotePresent();
@@ -1278,7 +1324,8 @@ bool Presenter::PresentImage(Frame* frame, vk::Image image, bool last, bool orig
             }
         } else if (window.GetWidth() != 0 && window.GetHeight() != 0) {
             swapchain.Recreate(window.GetWidth(), window.GetHeight());
-        }
+            if(generated_view)return false;
+        } else if(generated_view)return false;
     }
     return true;
 }

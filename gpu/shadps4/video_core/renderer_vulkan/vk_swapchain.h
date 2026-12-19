@@ -93,6 +93,7 @@ public:
 
     /// g2-arm64: with pre-rotation, the image size in the display's orientation; the frame's
     /// (logical) size is LogicalExtent().
+    void SetInterpolation(bool enabled);
     vk::Extent2D GetExtent() const {
         return extent;
     }
@@ -174,6 +175,8 @@ private:
     AcquireRetirement retirement;
     u32 frame_index = 0;
     bool needs_recreation = true;
+    bool interpolation=false;
+    void* rate_window=nullptr;
     void* surface_window = nullptr; ///< g2-arm64: the native window the surface was made from
     bool surface_lost = false;      ///< g2-arm64: no usable surface or swapchain until a new one
     bool acquire_timed_out = false;

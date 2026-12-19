@@ -152,7 +152,7 @@ endforeach()
 add_custom_target(host_shaders DEPENDS ${SHADER_HEADERS})
 
 file(GLOB_RECURSE VIDEO_CORE CONFIGURE_DEPENDS shadps4/video_core/*.cpp)
-option(BB_ELDEN_STANDALONE "Build without frame generation providers" OFF)
+option(BB_ELDEN_STANDALONE "Elden Ring without LSFG or the desktop providers" OFF)
 if(BB_ELDEN_STANDALONE)
     list(FILTER VIDEO_CORE EXCLUDE REGEX "/renderer_vulkan/(lsfg/.*|vk_frame_generation[.]cpp)$")
 endif()
@@ -471,3 +471,17 @@ add_executable(fsr4-bench EXCLUDE_FROM_ALL tools/fsr4_bench.cpp
     shadps4/video_core/renderer_vulkan/fsr411/fsr411.cpp)
 target_include_directories(fsr4-bench PRIVATE shadps4/video_core/renderer_vulkan/fsr411)
 target_link_libraries(fsr4-bench PRIVATE ffx-vulkan::fsr4-v07-vulkan ffx-vulkan::fsr4-v07-assets Vulkan::Vulkan)
+
+if(ANDROID AND BB_ELDEN_STANDALONE)
+    include(FetchContent)
+    get_target_property(ZFG_HEADERS Vulkan::Headers INTERFACE_INCLUDE_DIRECTORIES)
+    set(ZEROFG_VULKAN_HEADERS_DIR "${ZFG_HEADERS}" CACHE PATH "" FORCE)
+    set(ZEROFG_PREBUILT_SHADERS ON CACHE STRING "" FORCE)
+    FetchContent_Declare(zerofg
+        GIT_REPOSITORY https://github.com/ZeroFGLabs/ZeroFG.git
+        GIT_TAG f96473f90a7ba2e74ec79ab7419fe55b6d248c68)
+    FetchContent_MakeAvailable(zerofg)
+    execute_process(COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/zerofg_sync.py"
+                    "${zerofg_SOURCE_DIR}" COMMAND_ERROR_IS_FATAL ANY)
+    target_link_libraries(bbgpu PRIVATE zerofg::zerofg dl)
+endif()

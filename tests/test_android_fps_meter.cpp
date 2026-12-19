@@ -26,4 +26,22 @@ int main() {
     meter.Format(text,sizeof(text),1);assert(std::strcmp(text,"FPS 30")==0);
     meter.Presented(8,true);assert(meter.real_fps==0 && meter.output_fps==0);
     meter.Presented(1,true);assert(meter.real_fps==0 && meter.output_fps==0);
+    for(int rate:{30,45,60}) for(int factor:{1,2,3,4}) {
+        BbOverlay::FpsMeter live;
+        live.Presented(0,false);
+        for(int i=1;i<=rate*factor;++i)
+            live.Presented(double(i)/(rate*factor),i%factor==0,i%factor!=0);
+        live.Elden(text,sizeof(text),factor);
+        char expected[96];
+        if(factor==1)std::snprintf(expected,sizeof(expected),"FPS %d",rate);
+        else std::snprintf(expected,sizeof(expected),"FPS %d → %d  ZeroFG %dx",rate,rate*factor,factor);
+        assert(std::strcmp(text,expected)==0);
+    }
+    BbOverlay::FpsMeter partial;
+    partial.Presented(0,false);
+    for(int i=1;i<=60;++i)partial.Presented(double(i)/60,i<=30,i>30 && i<=45);
+    partial.Elden(text,sizeof(text),3);
+    assert(std::strcmp(text,"FPS 30 → 45  ZeroFG 3x")==0);
+    partial.Elden(text,sizeof(text),1);
+    assert(std::strcmp(text,"FPS 30")==0);
 }

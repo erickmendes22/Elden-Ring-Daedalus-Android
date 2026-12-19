@@ -1178,9 +1178,9 @@
     "de": "PKG installieren",
     "it": "Installa PKG",
     "ru": "Установить PKG",
-    "ja": "PKGインストール",
+    "ja": "PKG をインストール",
     "ko": "PKG 설치",
-    "zh": "安装PKG",
+    "zh": "安装 PKG",
     "tr": "PKG yükle",
     "pl": "Zainstaluj PKG",
     "pt": "Instalar PKG"
@@ -2926,17 +2926,17 @@
     "pt": "GRÁFICOS"
   },
   "IMAGE EFFECTS": {
-    "es": "GRÁFICOS",
-    "fr": "GRAPHISMES",
-    "de": "GRAFIK",
-    "it": "GRAFICA",
-    "ru": "ГРАФИКА",
-    "ja": "グラフィック",
-    "ko": "그래픽",
-    "zh": "图形",
-    "tr": "GRAFİK",
-    "pl": "GRAFIKA",
-    "pt": "GRÁFICOS"
+    "es": "EFECTOS DE IMAGEN",
+    "fr": "EFFETS VISUELS",
+    "de": "BILDEFFEKTE",
+    "it": "EFFETTI VISIVI",
+    "ru": "ЭФФЕКТЫ",
+    "ja": "映像効果",
+    "ko": "화면 효과",
+    "zh": "画面效果",
+    "tr": "GÖRÜNTÜ EFEKTLERİ",
+    "pl": "EFEKTY OBRAZU",
+    "pt": "EFEITOS DE IMAGEM"
   },
   "STARTUP": {
     "es": "JUEGO",
@@ -3083,7 +3083,7 @@
     "zh": "完成",
     "tr": "Bitti",
     "pl": "Gotowe",
-    "pt": "Concluir"
+    "pt": "Fechar"
   },
   "Full": {
     "pt": "Completa",
@@ -3697,7 +3697,7 @@
     "pl": "Filmy wprowadzające"
   },
   "Changes apply on the next game start.": {
-    "pt": "As alterações valem no próximo início do jogo.",
+    "pt": "As alterações entram em vigor ao iniciar o jogo.",
     "es": "Los cambios se aplican al iniciar el juego.",
     "fr": "Les changements s'appliquent au prochain lancement.",
     "de": "Änderungen gelten beim nächsten Spielstart.",
@@ -4001,12 +4001,12 @@
     "fr": "Réduite",
     "de": "Reduziert",
     "it": "Ridotta",
-    "ru": "Сниженное",
-    "ja": "低減",
-    "ko": "감소",
+    "ru": "Сниженная",
+    "ja": "低",
+    "ko": "낮음",
     "zh": "降低",
     "tr": "Azaltılmış",
-    "pl": "Obniżone"
+    "pl": "Zmniejszona"
   },
   "Minimum": {
     "pt": "Mínima",
@@ -4883,7 +4883,17 @@
     "pt": "Personalizado"
   },
   "Control style": {
-    "pt": "Estilo dos controles"
+    "pt": "Estilo dos controles",
+    "es": "Estilo de controles",
+    "fr": "Style des commandes",
+    "de": "Steuerungsstil",
+    "it": "Stile dei comandi",
+    "ru": "Стиль управления",
+    "ja": "操作スタイル",
+    "ko": "조작 스타일",
+    "zh": "控制样式",
+    "tr": "Kontrol stili",
+    "pl": "Styl sterowania"
   },
   "Reset controls": {
     "pt": "Restaurar controles"
@@ -4896,5 +4906,249 @@
   },
   "Exit game?": {
     "pt": "Sair do jogo?"
+  },
+  "YOUR GAME": {
+    "pt": "SEU JOGO",
+    "es": "TU JUEGO",
+    "fr": "VOTRE JEU",
+    "de": "DEIN SPIEL",
+    "it": "IL TUO GIOCO",
+    "ru": "ВАША ИГРА",
+    "ja": "ゲーム",
+    "ko": "내 게임",
+    "zh": "我的游戏",
+    "tr": "OYUNUNUZ",
+    "pl": "TWOJA GRA"
+  },
+  "RESOLUTION & FPS": {
+    "pt": "RESOLUÇÃO E FPS",
+    "es": "RESOLUCIÓN Y FPS",
+    "fr": "RÉSOLUTION ET FPS",
+    "de": "AUFLÖSUNG UND FPS",
+    "it": "RISOLUZIONE E FPS",
+    "ru": "РАЗРЕШЕНИЕ И FPS",
+    "ja": "解像度と FPS",
+    "ko": "해상도 및 FPS",
+    "zh": "分辨率和帧率",
+    "tr": "ÇÖZÜNÜRLÜK VE FPS",
+    "pl": "ROZDZIELCZOŚĆ I FPS"
+  },
+  "Resolution": {
+    "pt": "Resolução",
+    "es": "Resolución",
+    "fr": "Résolution",
+    "de": "Auflösung",
+    "it": "Risoluzione",
+    "ru": "Разрешение",
+    "ja": "解像度",
+    "ko": "해상도",
+    "zh": "分辨率",
+    "tr": "Çözünürlük",
+    "pl": "Rozdzielczość"
+  },
+  "Render resolution": {
+    "pt": "Resolução interna",
+    "es": "Resolución interna",
+    "fr": "Résolution interne",
+    "de": "Interne Auflösung",
+    "it": "Risoluzione interna",
+    "ru": "Внутреннее разрешение",
+    "ja": "内部解像度",
+    "ko": "내부 해상도",
+    "zh": "内部分辨率",
+    "tr": "İç çözünürlük",
+    "pl": "Rozdzielczość wewnętrzna"
+  },
+  "WORLD DETAIL": {
+    "pt": "DETALHES DO CENÁRIO",
+    "es": "DETALLES DEL ENTORNO",
+    "fr": "DÉTAILS DU DÉCOR",
+    "de": "UMGEBUNGSDETAILS",
+    "it": "DETTAGLI AMBIENTALI",
+    "ru": "ДЕТАЛИ МИРА",
+    "ja": "背景の詳細",
+    "ko": "환경 세부 설정",
+    "zh": "场景细节",
+    "tr": "ÇEVRE AYRINTILARI",
+    "pl": "SZCZEGÓŁY OTOCZENIA"
+  },
+  "Grass density": {
+    "pt": "Densidade da grama",
+    "es": "Densidad de la hierba",
+    "fr": "Densité de l’herbe",
+    "de": "Grasdichte",
+    "it": "Densità dell’erba",
+    "ru": "Густота травы",
+    "ja": "草の密度",
+    "ko": "풀 밀도",
+    "zh": "草地密度",
+    "tr": "Çim yoğunluğu",
+    "pl": "Gęstość trawy"
+  },
+  "Default": {
+    "pt": "Padrão",
+    "es": "Predeterminada",
+    "fr": "Par défaut",
+    "de": "Standard",
+    "it": "Predefinita",
+    "ru": "По умолчанию",
+    "ja": "標準",
+    "ko": "기본값",
+    "zh": "默认",
+    "tr": "Varsayılan",
+    "pl": "Domyślna"
+  },
+  "Reduced density may leave gaps in the grass.": {
+    "pt": "A densidade reduzida pode deixar falhas na vegetação."
+  },
+  "TURNIP DRIVER": {
+    "pt": "DRIVER TURNIP"
+  },
+  "Import ZIP": {
+    "pt": "Importar ZIP"
+  },
+  "Download": {
+    "pt": "Baixar"
+  },
+  "Use only trusted ARM64 drivers.": {
+    "pt": "Use apenas drivers ARM64 confiáveis."
+  },
+  "Backups include both versions.": {
+    "pt": "O backup inclui os saves da 1.00 e da 1.17."
+  },
+  "Export saves (.zip)": {
+    "pt": "Exportar saves (.zip)",
+    "es": "Exportar partidas (.zip)",
+    "fr": "Exporter les sauvegardes (.zip)",
+    "de": "Spielstände exportieren (.zip)",
+    "it": "Esporta salvataggi (.zip)",
+    "ru": "Экспорт сохранений (.zip)",
+    "ja": "セーブデータをエクスポート (.zip)",
+    "ko": "저장 데이터 내보내기 (.zip)",
+    "zh": "导出存档 (.zip)",
+    "tr": "Kayıtları dışa aktar (.zip)",
+    "pl": "Eksportuj zapisy (.zip)"
+  },
+  "Import saves (.zip)": {
+    "pt": "Importar saves (.zip)",
+    "es": "Importar partidas (.zip)",
+    "fr": "Importer les sauvegardes (.zip)",
+    "de": "Spielstände importieren (.zip)",
+    "it": "Importa salvataggi (.zip)",
+    "ru": "Импорт сохранений (.zip)",
+    "ja": "セーブデータをインポート (.zip)",
+    "ko": "저장 데이터 가져오기 (.zip)",
+    "zh": "导入存档 (.zip)",
+    "tr": "Kayıtları içe aktar (.zip)",
+    "pl": "Importuj zapisy (.zip)"
+  },
+  "1.00 instance copies (experimental)": {
+    "pt": "Cópias de instâncias da 1.00 (experimental)"
+  },
+  "Detailed GPU A/B comparison": {
+    "pt": "Comparação A/B detalhada da GPU"
+  },
+  "Independent Android ARM64 port using FEXCore for CPU translation and Vulkan for graphics.": {
+    "pt": "Port independente para Android ARM64. Usa FEXCore para traduzir o código do jogo e Vulkan para renderizar os gráficos."
+  },
+  "Elden Ring integration, launcher, patches, controls and CPU and GPU optimizations.": {
+    "pt": "Adaptação de Elden Ring, launcher, patches, controles e otimizações de CPU e GPU."
+  },
+  "GitHub · Source code": {
+    "pt": "GitHub · Código do projeto"
+  },
+  "MENU & CONTROLS": {
+    "pt": "MENU E CONTROLES"
+  },
+  "Open the menu with the on-screen button, swipe inward from either side or press L3 + R3.": {
+    "pt": "Abra o menu pelo botão na tela, deslizando de uma borda lateral para dentro ou pressionando L3 + R3."
+  },
+  "Controls → Edit controller layout": {
+    "pt": "Controles → Editar layout do controle"
+  },
+  "Drag to move. Use two fingers to resize. Tap Apply to save the current style’s layout.": {
+    "pt": "Arraste para mover. Use dois dedos para redimensionar. Toque em Aplicar para salvar o layout do estilo atual."
+  },
+  "PROJECT CREDITS": {
+    "pt": "CRÉDITOS DO PROJETO"
+  },
+  "Port foundations": {
+    "pt": "Base do port"
+  },
+  "Android integration and performance": {
+    "pt": "Integrações Android e desempenho"
+  },
+  "CPU, graphics and resolution": {
+    "pt": "CPU, gráficos e resolução"
+  },
+  "Interface, controls and media": {
+    "pt": "Interface, controles e mídia"
+  },
+  "Full credits and upstream projects": {
+    "pt": "Créditos completos e projetos de origem"
+  },
+  "SUPPORT & LICENSES": {
+    "pt": "SUPORTE E LICENÇAS"
+  },
+  "Include your device, driver, app and game versions. Review logs before sharing.": {
+    "pt": "Ao relatar um problema, informe o aparelho, o driver e as versões do app e do jogo. Revise o log antes de compartilhar."
+  },
+  "Report an issue": {
+    "pt": "Relatar problema"
+  },
+  "Component licenses": {
+    "pt": "Licenças dos componentes"
+  },
+  "Original game by FromSoftware. Independent project unaffiliated with FromSoftware, Bandai Namco Entertainment or Sony Interactive Entertainment. Game files are not included.": {
+    "pt": "Jogo original da FromSoftware. Projeto independente, sem vínculo com FromSoftware, Bandai Namco Entertainment ou Sony Interactive Entertainment. O jogo não está incluído."
+  },
+  "Import saves": {
+    "pt": "Importar saves"
+  },
+  "Replace the save profiles in the ZIP? Current profiles will be backed up first.": {
+    "pt": "Substituir os perfis presentes no ZIP? Os perfis atuais serão guardados antes da troca."
+  },
+  "Incomplete installation. Reapply the update or choose a complete game.": {
+    "pt": "Instalação incompleta. Reaplique a atualização ou escolha um jogo completo."
+  },
+  "Select TURNIP ELDEN RING or reinstall the driver. ": {
+    "pt": "Selecione TURNIP ELDEN RING ou reinstale o driver. "
+  },
+  "Processing saves…": {
+    "pt": "Processando saves…"
+  },
+  "Saves exported": {
+    "pt": "Saves exportados"
+  },
+  "Saves imported. Backup in ": {
+    "pt": "Saves importados. Backup em "
+  },
+  "Save transfer failed. ": {
+    "pt": "Falha ao transferir saves. "
+  },
+  "Installing the driver package ...": {
+    "pt": "Instalando o driver…"
+  },
+  "Looking up the driver releases ...": {
+    "pt": "Buscando versões do driver…"
+  },
+  "Select an installed package to remove it.": {
+    "pt": "Selecione um driver instalado para remover."
+  },
+  "That folder is not on the device's own storage or SD card: type its path instead.": {
+    "pt": "Digite o caminho da pasta no armazenamento interno ou no cartão SD."
+  },
+  "ZeroFG unavailable": {
+    "pt": "ZeroFG indisponível. Apenas quadros reais.",
+    "es": "ZeroFG no disponible. Solo fotogramas reales.",
+    "fr": "ZeroFG indisponible. Images réelles uniquement.",
+    "de": "ZeroFG nicht verfügbar. Nur echte Frames.",
+    "it": "ZeroFG non disponibile. Solo fotogrammi reali.",
+    "ru": "ZeroFG недоступен. Только реальные кадры.",
+    "ja": "ZeroFG は利用できません。実フレームのみ。",
+    "ko": "ZeroFG 사용 불가. 실제 프레임만 표시합니다.",
+    "zh": "ZeroFG 不可用。仅显示真实帧。",
+    "tr": "ZeroFG kullanılamıyor. Yalnızca gerçek kareler.",
+    "pl": "ZeroFG niedostępne. Tylko rzeczywiste klatki."
   }
 }

@@ -27,6 +27,14 @@ struct FpsMeter {
             start=now; originals=output=generated=0;
         }
     }
+    void Elden(char* text, size_t size, int factor) const {
+        int real=int(std::lround(real_fps));
+        int shown=int(std::lround(real_fps+generated_fps));
+        if (real>0 && factor>1 && generated_fps>0 && shown>real)
+            std::snprintf(text,size,"FPS %d → %d  ZeroFG %dx",real,shown,factor);
+        else if(real>0) std::snprintf(text,size,"FPS %d",real);
+        else std::snprintf(text,size,"FPS --");
+    }
     void Format(char* text, size_t size, int multiplier) const {
         const int source=int(std::lround(real_fps)), presented=int(std::lround(output_fps));
         if(multiplier>=2 && source>0 && generated_fps>0 && presented>0 && presented!=source)

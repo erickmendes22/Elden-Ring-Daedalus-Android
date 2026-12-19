@@ -50,6 +50,8 @@ V2=${V2%.*}
 # though its public version is intentionally reset to 0.2.5.
 VERSION_CODE=$((V1 * 10000 + V2 * 100 + V3))
 [ "$PUBLIC" = 1 ] && VERSION_CODE=$((100000 + VERSION_CODE))
+# New Elden Ring release series must update existing 100241 installations.
+if [ "$ELDEN_RING" = 1 ] && [ "$PUBLIC" = 1 ]; then VERSION_CODE=$((VERSION_CODE + 10000)); fi
 LINK_EXTRA=(--version-name "$VERSION" --version-code "$VERSION_CODE" --replace-version)
 if [ "$PUBLIC" = 1 ]; then
     MANIFEST=$HERE/AndroidManifest-public.xml
@@ -78,7 +80,7 @@ cp "$HERE/../../../localization/strings.json" "$W/assets/translations.json"
 mkdir -p "$W/res/drawable"
 cp -r "$HERE/res/". "$W/res/"
 if [ "$ELDEN_RING" = 1 ]; then
-    cp "$HERE/elden_icon.xml" "$W/res/drawable/"
+    cp "$HERE/elden_icon.webp" "$W/res/drawable/"
     cp "$HERE/elden_landscape.webp" "$W/assets/"
 fi
 if [ -n "$ASSETS_DIR" ]; then cp -r "$ASSETS_DIR"/. "$W/assets/"; fi

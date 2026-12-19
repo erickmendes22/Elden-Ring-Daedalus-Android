@@ -54,6 +54,10 @@ public:
     bool IsScalarBlockLayoutEnabled() const { return vk12_features.scalarBlockLayout; }
     bool IsUniformBufferStandardLayoutEnabled() const { return vk12_features.uniformBufferStandardLayout; }
     bool IsMaintenance4Enabled() const { return vk13_features.maintenance4; }
+    bool SupportsZeroFG() const {
+        return properties.apiVersion >= VK_API_VERSION_1_3 &&
+               vk13_features.synchronization2 && features.shaderStorageImageExtendedFormats;
+    }
     bool IsStorageImageExtendedFormatsEnabled() const {
         return features.shaderStorageImageExtendedFormats;
     }

@@ -107,7 +107,10 @@ void Toggle(const char* label, std::atomic<bool>& value) {
     const auto text_size=ImGui::CalcTextSize(BbLocale::Text(label),nullptr,false,wrap);
     const float height=std::max(font*2.0f,text_size.y+padding*2);
     const auto start=ImGui::GetCursorScreenPos();
-    if(ImGui::Button("##toggle",ImVec2(width,height))){value=!value;Changed();}
+    if(ImGui::Button("##toggle",ImVec2(width,height))){
+        value=!value;Changed();
+        if(&value==&BbSettings::Get().fullscreen){BbSettings::Save();dirty=false;}
+    }
     auto* dl=ImGui::GetWindowDrawList();
     dl->AddText(nullptr,font,ImVec2(start.x+padding,start.y+(height-text_size.y)*.5f),IM_COL32(240,235,221,255),BbLocale::Text(label),nullptr,wrap);
     const ImVec2 a(start.x+width-pill-padding,start.y+(height-font*1.4f)*.5f),b(a.x+pill,a.y+font*1.4f);
@@ -241,7 +244,12 @@ void AndroidMenu(float base_scale, float frame_ms, bool& keep_open) {
             ImGui::TextColored({.91f,.79f,.52f,1},"ELDEN RING");
             if(frame_ms>0 && std::isfinite(frame_ms)) {
                 char stats[64];
-                std::snprintf(stats,sizeof(stats),"%.1f FPS   %.2f ms",1000.f/frame_ms,frame_ms);
+                const auto rates=s.menu_fps.load(std::memory_order_relaxed);
+                const unsigned real=rates>>16, total=rates&65535;
+                if(s.zero_factor>1 && real && total>real)
+                    std::snprintf(stats,sizeof(stats),"FPS %u → %u   %.2f ms",real,total,1000.f/real);
+                else if(real)std::snprintf(stats,sizeof(stats),"FPS %u   %.2f ms",real,1000.f/real);
+                else std::snprintf(stats,sizeof(stats),"FPS --");
                 const float x=width-ImGui::GetStyle().WindowPadding.x-ImGui::CalcTextSize(stats).x;
                 if(x>ImGui::GetItemRectMax().x-ImGui::GetWindowPos().x+12*scale)ImGui::SameLine(x);
                 ImGui::TextUnformatted(stats);
@@ -263,6 +271,19 @@ void AndroidMenu(float base_scale, float frame_ms, bool& keep_open) {
         if(switched)ImGui::SetScrollY(0);
         if(const float travel=pending_scroll.exchange(0.f);travel!=0.f)ImGui::SetScrollY(ImGui::GetScrollY()-travel*viewport->WorkSize.y);
         if(s.elden_ring) {
+            Section("Display");
+            Toggle("Fullscreen",s.fullscreen);
+            Section("ZeroFG");
+            const char* factors[]={"Off","2x","3x","4x"};
+            int choice=std::clamp(s.zero_factor.load()-1,0,3);
+            if(Segmented("zerofg",choice,factors,4)){
+                Store(s.zero_factor,choice+1);
+                s.menu_fps=0;
+                s.zero_unavailable=false;
+                BbSettings::Save();
+                dirty=false;
+            }
+            if(choice && s.zero_unavailable)Note("ZeroFG unavailable");
             Section("Game");
             if(DrawerRow("Performance HUD",Glyph::Hud,expanded==1))expanded=expanded==1?0:1;
         }

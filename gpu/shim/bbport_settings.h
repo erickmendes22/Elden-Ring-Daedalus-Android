@@ -117,6 +117,9 @@ struct Values {
     std::atomic<const char*> dlss_problem{nullptr};
     /// Frame generation: provider and output frames per game frame (2 = one generated frame,
     /// up to 4 with DLSS on RTX 50). dlssg_max_multiplier: 1 without DLSS Frame Generation.
+    std::atomic<unsigned> menu_fps{0}; // real and interpolated rates, not persisted
+    std::atomic<int> zero_factor{1};
+    std::atomic<bool> zero_unavailable{false};
     std::atomic<int> frame_gen{FrameGenOff};
     std::atomic<int> frame_gen_multiplier{2};
     std::string lsfg_dll; // startup only: supplied by the launcher

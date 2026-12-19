@@ -33,6 +33,7 @@ struct Liverpool;
 
 namespace Vulkan {
 
+struct ZeroFrameGenerator;
 struct Frame {
     u32 width;
     u32 height;
@@ -130,6 +131,8 @@ private:
     /// bbport: blits `image` (General layout) into a swapchain image with the overlay and
     /// presents it. `last`: the game frame itself, which also signals the frame's fence.
     /// False when the swapchain could not give an image.
+    bool SubmitImage(Frame* frame, vk::Image image, bool last, bool original,
+                     vk::ImageView generated_view={}, u32 source_width=0, u32 source_height=0);
     bool PresentImage(Frame* frame, vk::Image image, bool last, bool original = false);
 
     void SetExpectedGameSize(s32 width, s32 height);
@@ -177,6 +180,9 @@ private:
     /// bbport: frame generation, and the interval of the game's frames its frames are paced
     /// in (present thread).
     std::unique_ptr<FrameGenerator> frame_generator;
+#if defined(__ANDROID__) && defined(BB_ELDEN_STANDALONE)
+    std::unique_ptr<ZeroFrameGenerator> zero;
+#endif
     /// The game's picture before its UI, through the same passes as the frame.
     Frame hudless_frame{};
     std::chrono::steady_clock::time_point last_game_present{};

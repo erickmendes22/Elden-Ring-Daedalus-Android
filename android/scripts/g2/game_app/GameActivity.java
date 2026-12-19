@@ -220,6 +220,17 @@ public class GameActivity extends SDLActivity {
                 boolean baseGame = "Elden Ring Gr 1.0.0".equals(versions.get(0));
                 // VideoOut already accepts immediate flips with a frame limit. A stale
                 // uncapped preference instead multiplies guest vblank events by eight.
+                // Only the presentation surface requests high refresh. Keep game time at 60 Hz.
+                try {
+                    android.view.Display display=getWindowManager().getDefaultDisplay();
+                    android.view.Display.Mode current=display.getMode();
+                    float hz=current.getRefreshRate();
+                    for(android.view.Display.Mode mode:display.getSupportedModes())
+                        if(mode.getPhysicalWidth()==current.getPhysicalWidth() &&
+                           mode.getPhysicalHeight()==current.getPhysicalHeight())
+                            hz=Math.max(hz,mode.getRefreshRate());
+                    Os.setenv("BB_ER_DISPLAY_HZ",Integer.toString(Math.round(hz)),true);
+                } catch(RuntimeException ignored) {}
                 Os.setenv("BB_VBLANK_HZ","60",true);
                 Os.setenv("BB_FPS_LIMIT","60",true);
                 Os.unsetenv("BB_ELDEN_ADAPTIVE_AFFINITY");

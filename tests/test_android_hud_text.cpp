@@ -14,7 +14,7 @@ int main() {
     for(float scale:{.7f,1.f,1.6f,3.f})for(int mode:{0,1,2})for(int mult:{1,2,3,4})for(bool right:{false,true}) {
         io.DisplaySize=size;io.DeltaTime=1.f/60;ImGui::NewFrame();
         BbOverlay::FpsMeter meter;meter.real_fps=240;meter.output_fps=240*mult;meter.generated_fps=mult>1?240*(mult-1):0;
-        char fps[96];meter.Format(fps,sizeof(fps),mult);
+        char fps[96];meter.Elden(fps,sizeof(fps),mult);
         BbHudText::Lines lines={{{fps,ImVec4(1,1,1,1)}}};
         if(mode>1)lines[0].push_back({" · 1000.0 ms",ImVec4(1,1,1,1)});
         if(mode>0)lines.push_back({{"GPU 100% · CPU 100%",ImVec4(1,1,1,1)}});

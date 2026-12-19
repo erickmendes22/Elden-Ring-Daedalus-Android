@@ -495,7 +495,7 @@ public class Launcher extends Activity {
             if (game != null) prefs.edit().putString("selected_game", (String)game.getTag()).apply();
         });
         if (ring) {
-            // Load only the installed game's icon. No guest assets in the APK.
+            // Load only the installed game's icon. The launcher thumbnail follows the selected game.
             eldenCover=new android.widget.ImageView(this);
             eldenCover.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
             eldenCover.setVisibility(View.GONE);
@@ -522,9 +522,12 @@ public class Launcher extends Activity {
             }
         }
         if (ring) {
-            button(games,er("Install game PKG","Instalar jogo por PKG"),v->installPkg(0));
-            button(games,er("Install update PKG","Instalar atualização por PKG"),v->installPkg(1));
-            button(games,er("Install DLC PKG","Instalar DLC por PKG"),v->installPkg(2));
+            button(games,er("Install PKG","Instalar PKG"),v -> {
+                String[] items={AppLanguage.text("Game"),AppLanguage.text("Update"),"DLC"};
+                new ExpeditionDialog(this).setTitle(er("Install PKG","Instalar PKG"))
+                    .setItems(items,(dialog,which)->installPkg(which))
+                    .setNegativeButton(AppLanguage.text("Cancel"),null).show();
+            });
         } else if (!standalone) {
             button(games,"Install game PKG",v->installPkg(false));
             button(games,"Install update PKG",v->installPkg(true));
@@ -546,6 +549,7 @@ public class Launcher extends Activity {
         pathEdit.setSingleLine(true);
         pathEdit.setTextSize(14);
         pathEdit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        if (ring) folderText.setVisibility(View.GONE);
         folder.addView(pathEdit);
         button(folder, "Use this path", v -> {
             String p = pathEdit.getText().toString().trim();
@@ -557,8 +561,6 @@ public class Launcher extends Activity {
         LinearLayout page = root;
         if (spiderMan) buildSpiderManPatchOptions(patches);
         else if (eldenRingApp()) {
-            note(patches,er("Performance profile · 0.2.16 (stable)",
-                            "Perfil de desempenho · 0.2.16 (estável)"));
             LinearLayout options=card(patches,er("RESOLUTION & FPS","RESOLUÇÃO E FPS"));
             final String[] sizes=PatchRecipe.ELDEN_RESOLUTIONS.toArray(new String[0]);
             String[] labels=new String[sizes.length];
@@ -572,7 +574,7 @@ public class Launcher extends Activity {
                     dialog.dismiss();
                 }).setNegativeButton(AppLanguage.text("Cancel"),null).show());
             check(options,"60 FPS","elden_patch_60fps",true);
-            note(options,er("Gr 1.0.0 / 1.17.0 · Applied at next launch.","Gr 1.0.0 / 1.17.0 · Aplicados ao iniciar o jogo."));
+            note(options,"Changes apply on the next game start.");
             LinearLayout effects=card(patches,er("IMAGE EFFECTS","EFEITOS DE IMAGEM"));
             erPatch(effects,PatchRecipe.EldenEffect.DOF,"Desativar profundidade de campo");
             erPatch(effects,PatchRecipe.EldenEffect.BLOOM,"Desativar brilho difuso (bloom)");
@@ -580,19 +582,19 @@ public class Launcher extends Activity {
             erPatch(effects,PatchRecipe.EldenEffect.DECALS,"Desativar marcas nas superfícies");
             erPatch(effects,PatchRecipe.EldenEffect.DYNAMIC_SHADOWS,"Desativar sombras dinâmicas de objetos");
             LinearLayout detail=card(patches,er("WORLD DETAIL","DETALHES DO CENÁRIO"));
-            final String title=er("Grass instances","Instâncias de grama")+"  ·  ";
+            final String title=er("Grass density","Densidade da grama")+"  ·  ";
             final String[] grassLabels={er("Default","Padrão"),
-                er("Reduced · 2,048","Reduzida · 2.048")};
+                er("Reduced","Reduzida")};
             Button grassButton=button(detail,title+grassLabels[EldenGrass.LEVELS.indexOf(grassLimit())],null);
             grassButton.setOnClickListener(v -> new ExpeditionDialog(this)
-                .setTitle(er("Grass instances","Instâncias de grama"))
+                .setTitle(er("Grass density","Densidade da grama"))
                 .setSingleChoiceItems(grassLabels,EldenGrass.LEVELS.indexOf(grassLimit()),(dialog,n)->{
                     prefs.edit().putInt("er_grass234",EldenGrass.LEVELS.get(n)).apply();
                     grassButton.setText(title+grassLabels[n]);
                     dialog.dismiss();
                 }).setNegativeButton(AppLanguage.text("Cancel"),null).show());
-            note(detail,er("Experimental. Lower limits can leave gaps in dense fields. Restart the game to apply.",
-                           "Experimental. Limites menores podem deixar falhas em campos densos. Reinicie o jogo para aplicar."));
+            note(detail,er("Reduced density may leave gaps in the grass.",
+                           "A densidade reduzida pode deixar falhas na vegetação."));
         }
         else if (!standalone) {
             root = card(patches, "RESOLUTION PATCHES"); // the settings widgets below go into the card
@@ -617,7 +619,7 @@ public class Launcher extends Activity {
         fullscreen.setText(AppLanguage.text("Fullscreen"));fullscreen.setTextColor(0xFFF4EFDF);fullscreen.setMinHeight(dp(54));
         fullscreen.setChecked("1".equals(iniGet("fullscreen")));
         fullscreen.setOnCheckedChangeListener((view,on)->iniPut("fullscreen",on?"1":"0"));displayCard.addView(fullscreen);
-        note(displayCard,"Off: original aspect ratio. On: fill the screen.");
+        if (!ring) note(displayCard,"Off: original aspect ratio. On: fill the screen.");
         if (!standalone) {
             Button upscaleChoice=button(displayCard,"Upscale · "+upscaleLabel(prefs.getInt("mobile_upscale",0)),null);
             upscaleChoice.setOnClickListener(v->{
@@ -631,14 +633,14 @@ public class Launcher extends Activity {
             });
         }
         button(displayCard,"Performance HUD",v->{
-            String[] labels={"Minimal · FPS","Compact · FPS / GPU / CPU / RAM",
+            String[] labels=ring ? new String[]{AppLanguage.text("Minimal")+" · FPS",AppLanguage.text("Compact"),AppLanguage.text("Full")} : new String[]{"Minimal · FPS","Compact · FPS / GPU / CPU / RAM",
                 standalone ? "Full · FPS / GPU / CPU / RAM" : "Full · FPS / GPU / CPU / RAM / FSR"};
             int selected=1;try{selected=Integer.parseInt(iniGet("hud_mode"));}catch(Exception ignored){}
             new ExpeditionDialog(this).setTitle(AppLanguage.text("HUD style")).setSingleChoiceItems(labels,selected,(dialog,which)->{iniPut("hud_mode",Integer.toString(which));dialog.dismiss();}).setNegativeButton("Cancel",null).show();
         });
         LinearLayout languageCard=card(config,"LANGUAGE");
         button(languageCard,AppLanguage.summary(this),v->activeDialog=AppLanguage.show(this));
-        note(languageCard,"Language changes apply on next game start.");
+        if (!ring) note(languageCard,"Language changes apply on next game start.");
         {
             root = card(config, ring ? er("TURNIP DRIVER","DRIVER TURNIP") : "GPU DRIVER");
             if (!ring) text(root, "Vulkan driver:", 14, false);
@@ -656,8 +658,8 @@ public class Launcher extends Activity {
             });
             button(driverRow, ring ? er("Download","Baixar") : "Download...", v -> downloadDriver());
             button(driverRow, ring ? er("Remove","Remover") : "Remove", v -> removeDriver());
-            if (ring) note(root,er("Install only trusted ARM64 drivers. Choose TURNIP ELDEN RING to restore the default.",
-                "Use apenas drivers ARM64 confiáveis. Se houver falhas, volte para TURNIP ELDEN RING."));
+            if (ring) note(root,er("Use only trusted ARM64 drivers.",
+                "Use apenas drivers ARM64 confiáveis."));
             else if (!spiderMan || hasBundledTurnip())
                 text(root, "Use bundled Turnip on Adreno. Custom driver ZIPs need compatibility testing.", 14, false);
         }
@@ -668,7 +670,7 @@ public class Launcher extends Activity {
         if (memory.totalMem < (6656L << 20))
             text(root, "Less than 8 GB RAM detected. Android may close the game.", 14, false);
         if (!ring) uncapped = check(root, "Present frames immediately", "uncapped", true);
-        showFps = check(root, "Show the frame rate", "show_fps", true);
+        showFps = check(root, ring ? er("Show performance HUD","Exibir HUD de desempenho") : "Show the frame rate", "show_fps", true);
         if (!ring) {
             text(root, "Frame rate limit:", 14, false);
             fpsLimit = new RadioGroup(this);
@@ -728,7 +730,7 @@ public class Launcher extends Activity {
         });
         root.addView(touchPad);
         text(root, "Auto: show touch controls when no controller is connected.", 14, false);
-        note(root, "Open the menu with its button, a right-edge swipe or L3+R3.");
+        if (!ring) note(root, "Open the menu with its button, a right-edge swipe or L3+R3.");
         if (!ring) {
             root = card(ring ? config : home, "FRAME GENERATION");
             text(root, "LSFG requires your own Lossless.dll.", 14, false);
@@ -772,9 +774,8 @@ public class Launcher extends Activity {
 
 
         LinearLayout savesCard = card(ring ? home : config, "SAVES");
-        if (ring) note(savesCard, er("Gr 1.0.0 uses separate saves. Gr 1.17.0 keeps existing saves. Backups include both.",
-            "Gr 1.0.0 usa saves separados. Gr 1.17.0 mantém os saves existentes. O backup inclui as duas versões."));
-        note(savesCard, "Back up saves before uninstalling the app.");
+        if (ring) note(savesCard, er("Backups include both versions.","O backup inclui os saves da 1.00 e da 1.17."));
+        else note(savesCard, "Back up saves before uninstalling the app.");
         if (ring) {
             button(savesCard,er("Export saves (.zip)","Exportar saves (.zip)"),v->savePicker(true));
             button(savesCard,er("Import saves (.zip)","Importar saves (.zip)"),v->savePicker(false));
@@ -787,37 +788,49 @@ public class Launcher extends Activity {
         });
         button(saves, "Restore saves", v -> restoreSaves());
         LinearLayout helpCard = card(config, "DIAGNOSTICS");
-        note(helpCard, "Export the game log to a folder of your choice.");
+        if (!ring) note(helpCard, "Export the game log to a folder of your choice.");
         button(helpCard, "Export log", v -> LogExport.pick(this));
         if (eldenRingApp()) {
-            check(helpCard, er("1.00 instance copies (experimental)", "Cópias de instâncias da 1.00 (experimental)"), "er_instances239", false);
-            check(helpCard, "CPU and submission timings (diagnostics)", "er_timing239", false);
-            check(helpCard, er("Detailed GPU A/B comparison", "Comparação A/B detalhada da GPU"), "er_pair_timings", false);
-            button(helpCard, "Export GPU capture", v -> LogExport.pickCapture(this));
+            LinearLayout advanced=new LinearLayout(this);
+            advanced.setOrientation(LinearLayout.VERTICAL);
+            advanced.setVisibility(View.GONE);
+            Button more=button(helpCard,AppLanguage.text("Advanced")+"  +",null);
+            more.setOnClickListener(v->{
+                boolean expand=advanced.getVisibility()!=View.VISIBLE;
+                advanced.setVisibility(expand?View.VISIBLE:View.GONE);
+                more.setText(AppLanguage.text("Advanced")+(expand?"  −":"  +"));
+            });
+            helpCard.addView(advanced);
+            check(advanced, er("1.00 instance copies (experimental)", "Cópias de instâncias da 1.00 (experimental)"), "er_instances239", false);
+            check(advanced, "CPU and submission timings (diagnostics)", "er_timing239", false);
+            check(advanced, er("Detailed GPU A/B comparison", "Comparação A/B detalhada da GPU"), "er_pair_timings", false);
+            button(advanced, "Export GPU capture", v -> LogExport.pickCapture(this));
         }
-        if (ring) addEldenArt(about,false);
-        LinearLayout aboutCard=card(about,appTitle());
-        String version="0.2.5";try{version=getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception ignored){}
-        text(aboutCard,AppLanguage.text("Version")+" "+version,20,true);
-        note(aboutCard,"Android port with a Bionic runtime.");
-        text(aboutCard,"Fork and modifications:",15,true);
-        note(aboutCard,"erickmendes22 · Daedalus Emulator");
-        button(aboutCard,"YouTube · @daedalusemulator",v->openLink("https://www.youtube.com/@daedalusemulator"));
-        LinearLayout credits=card(about,"Project credits");
-        if (!standalone) {
-            text(aboutCard,"Base project:",15,true);
-            note(aboutCard,"revvv991/uncharted-android · Supermedo/uncharted_pc");
-            note(aboutCard,"No game files or Lossless.dll are included.");
-            button(aboutCard,"GitHub · Uncharted Daedalus",v->openLink("https://github.com/erickmendes22/uncharted-android"));
-            button(credits,"revvv991 · Uncharted Android",v->openLink("https://github.com/revvv991/uncharted-android"));
-            button(credits,"Supermedo · uncharted_pc",v->openLink("https://github.com/Supermedo/uncharted_pc"));
-            button(credits,"ducvd89 · Bloodborne Android",v->openLink("https://github.com/ducvd89/Bloodborne-Android"));
-            button(credits,"RedVorteX-TV · Uncharted-arm",v->openLink("https://github.com/RedVorteX-TV/Uncharted-arm"));
+        String version=ring?"—":"0.2.5";try{version=getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception ignored){}
+        if (ring) eldenAbout(about,version);
+        else {
+            LinearLayout aboutCard=card(about,appTitle());
+            text(aboutCard,AppLanguage.text("Version")+" "+version,20,true);
+            note(aboutCard,"Android port with a Bionic runtime.");
+            text(aboutCard,"Fork and modifications:",15,true);
+            note(aboutCard,"erickmendes22 · Daedalus Emulator");
+            button(aboutCard,"YouTube · @daedalusemulator",v->openLink("https://www.youtube.com/@daedalusemulator"));
+            LinearLayout credits=card(about,"Project credits");
+            if (!standalone) {
+                text(aboutCard,"Base project:",15,true);
+                note(aboutCard,"revvv991/uncharted-android · Supermedo/uncharted_pc");
+                note(aboutCard,"No game files or Lossless.dll are included.");
+                button(aboutCard,"GitHub · Uncharted Daedalus",v->openLink("https://github.com/erickmendes22/uncharted-android"));
+                button(credits,"revvv991 · Uncharted Android",v->openLink("https://github.com/revvv991/uncharted-android"));
+                button(credits,"Supermedo · uncharted_pc",v->openLink("https://github.com/Supermedo/uncharted_pc"));
+                button(credits,"ducvd89 · Bloodborne Android",v->openLink("https://github.com/ducvd89/Bloodborne-Android"));
+                button(credits,"RedVorteX-TV · Uncharted-arm",v->openLink("https://github.com/RedVorteX-TV/Uncharted-arm"));
+            }
+            button(credits,"Licenses and upstream credits",v->showLicenses());
+            LinearLayout help=card(about,"CONTROLS");
+            note(help,"Left: movement. Right: camera.");
+            note(help,"Open the menu with its button, a right-edge swipe or L3+R3.");
         }
-        button(credits,"Licenses and upstream credits",v->showLicenses());
-        LinearLayout help=card(about,"CONTROLS");
-        note(help,"Left: movement. Right: camera.");
-        note(help,"Open the menu with its button, a right-edge swipe or L3+R3.");
         shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout nav = new LinearLayout(this);
         nav.setPadding(dp(8), dp(6), dp(8), dp(6));
@@ -828,7 +841,7 @@ public class Launcher extends Activity {
         for (int n = 0; n < tabs.length; n++) {
             final int index = n;
             Button item = new Button(this, null, android.R.attr.borderlessButtonStyle);
-            item.setText(AppLanguage.text(tabs[n])); item.setAllCaps(false); item.setTextSize(11);
+            item.setText(ring && "pt".equals(AppLanguage.code()) ? tabs[n] : AppLanguage.text(tabs[n])); item.setAllCaps(false); item.setTextSize(11);
             ExpeditionIcon navIcon=new ExpeditionIcon(n,n==selectedPage?accent:muted);navIcon.setBounds(0,0,dp(22),dp(22));
             item.setCompoundDrawables(null,navIcon,null,null);item.setCompoundDrawablePadding(dp(3));
             item.setMinWidth(0); item.setMinimumWidth(0); item.setPadding(0, dp(12), 0, dp(12));
@@ -872,6 +885,37 @@ public class Launcher extends Activity {
 
     private void erPatch(LinearLayout group,PatchRecipe.EldenEffect patch,String pt) {
         check(group,er(patch.label,pt),patch.preference,false);
+    }
+
+    private void eldenAbout(LinearLayout about, String version) {
+        addEldenArt(about,false);
+        LinearLayout section;
+        section=card(about,"Elden Ring Daedalus");
+        text(section,AppLanguage.text("Version")+" "+version,20,true);
+        note(section,er("Independent Android ARM64 port using FEXCore for CPU translation and Vulkan for graphics.","Port independente para Android ARM64. Usa FEXCore para traduzir o código do jogo e Vulkan para renderizar os gráficos."));
+        text(section,"Erick Mendes · Daedalus Emulator",15,true);
+        note(section,er("Elden Ring integration, launcher, patches, controls and CPU and GPU optimizations.","Adaptação de Elden Ring, launcher, patches, controles e otimizações de CPU e GPU."));
+        button(section,er("GitHub · Source code","GitHub · Código do projeto"),v->openLink("https://github.com/erickmendes22/Elden-Ring-Daedalus-Android"));
+        button(section,"YouTube · Daedalus Emulator",v->openLink("https://www.youtube.com/@daedalusemulator"));
+        section=card(about,er("MENU & CONTROLS","MENU E CONTROLES"));
+        note(section,er("Open the menu with the on-screen button, swipe inward from either side or press L3 + R3.","Abra o menu pelo botão na tela, deslizando de uma borda lateral para dentro ou pressionando L3 + R3."));
+        text(section,er("Controls → Edit controller layout","Controles → Editar layout do controle"),15,true);
+        note(section,er("Drag to move. Use two fingers to resize. Tap Apply to save the current style’s layout.","Arraste para mover. Use dois dedos para redimensionar. Toque em Aplicar para salvar o layout do estilo atual."));
+        section=card(about,er("PROJECT CREDITS","CRÉDITOS DO PROJETO"));
+        text(section,er("Port foundations","Base do port"),15,true);
+        note(section,"revvv991 · Uncharted Android\nSupermedo · uncharted_pc\ndeadinside28 · bloodborne_pc");
+        text(section,er("Android integration and performance","Integrações Android e desempenho"),15,true);
+        note(section,"ducvd89 · Bloodborne Android\nRedVorteX-TV · Uncharted-arm\nspacepepperoni · uncharted_Linux");
+        text(section,er("CPU, graphics and resolution","CPU, gráficos e resolução"),15,true);
+        note(section,er("FEX-Emu · FEXCore\nshadPS4 · Vulkan and shaders\nMesa · Turnip / bylaws · libadrenotools\nzenithblue-oss · Bachata S4","FEX-Emu · FEXCore\nshadPS4 · Vulkan e shaders\nMesa · Turnip / bylaws · libadrenotools\nzenithblue-oss · Bachata S4"));
+        text(section,er("Interface, controls and media","Interface, controles e mídia"),15,true);
+        note(section,"SDL3 · Dear ImGui · FFmpeg · LibAtrac9");
+        button(section,er("Full credits and upstream projects","Créditos completos e projetos de origem"),v->openLink("https://github.com/erickmendes22/Elden-Ring-Daedalus-Android#créditos-e-origem-do-código"));
+        section=card(about,er("SUPPORT & LICENSES","SUPORTE E LICENÇAS"));
+        note(section,er("Include your device, driver, app and game versions. Review logs before sharing.","Ao relatar um problema, informe o aparelho, o driver e as versões do app e do jogo. Revise o log antes de compartilhar."));
+        button(section,er("Report an issue","Relatar problema"),v->openLink("https://github.com/erickmendes22/Elden-Ring-Daedalus-Android/issues/new"));
+        button(section,er("Component licenses","Licenças dos componentes"),v->showLicenses());
+        note(section,er("Original game by FromSoftware. Independent project unaffiliated with FromSoftware, Bandai Namco Entertainment or Sony Interactive Entertainment. Game files are not included.","Jogo original da FromSoftware. Projeto independente, sem vínculo com FromSoftware, Bandai Namco Entertainment ou Sony Interactive Entertainment. O jogo não está incluído."));
     }
 
     private void addEldenArt(LinearLayout parent,boolean side) {
@@ -1100,7 +1144,7 @@ public class Launcher extends Activity {
         if (page != 4096)
             return "This device uses " + page / 1024 + " KB memory pages: the x86-64 emulation (FEX) needs 4 KB pages.";
         if (dir.isEmpty()) return "Choose the folder of your decrypted game.";
-        if (!new File(dir).isDirectory()) return "Not a folder the app can open: " + dir;
+        if (!new File(dir).isDirectory()) return er("Not a folder the app can open: ","Não foi possível abrir a pasta: ") + dir;
         List<String> missing = new ArrayList<>();
         String[][] games = gamesIn(dir);
         for (String[] g : games)
@@ -1115,7 +1159,7 @@ public class Launcher extends Activity {
                 if (!file.isFile() || !file.canRead() || file.length() == 0) missing.add(path);
             }
         }
-        if (!missing.isEmpty()) return "Missing in the folder: " + String.join(", ", missing);
+        if (!missing.isEmpty()) return er("Missing in the folder: ","Arquivos ausentes na pasta: ") + String.join(", ", missing);
         if (games == ELDEN_RING) {
             if(new File(dir,".er-incomplete").exists())return er("Incomplete installation. Reapply the update or choose a complete game.","Instalação incompleta. Reaplique a atualização ou escolha um jogo completo.");
             String titleId = sfoValue(dir, "TITLE_ID");
@@ -1191,6 +1235,7 @@ public class Launcher extends Activity {
         }
         gameSelect.setVisibility(gamesIn(dir) == GAMES ? View.VISIBLE : View.GONE);
         accessButton.setVisibility(access ? View.GONE : View.VISIBLE);
+        if (eldenRingApp() && !AppLanguage.text(dir.isEmpty() ? "(none)" : dir).contentEquals(folderText.getText())) pathEdit.setText(dir);
         folderText.setText(AppLanguage.text(dir.isEmpty() ? "(none)" : dir));
         String problem = access ? problems(dir) : "Allow the app to read all files first (the game's folder is opened by path).";
         if (problem == null) {
@@ -1203,10 +1248,10 @@ public class Launcher extends Activity {
         if (homeFolderInfo != null) {
             homeAccessButton.setVisibility(access ? View.GONE : View.VISIBLE);
             String details = dir;
-            if (problem == null && eldenRingApp() && prepared()) {
-                String version = readText(new File(files, "elden-version.txt")).trim();
-                if (!version.isEmpty()) details = version + "  ·  APP_VER " +
-                    sfoValue(dir, "APP_VER") + "\n" + dir;
+            if (problem == null && eldenRingApp()) {
+                details = prepared() ? readText(new File(files,"elden-version.txt")).trim()
+                    .replace("Elden Ring Gr 1.0.0","Elden Ring 1.00")
+                    .replace("Elden Ring Gr 1.17.0","Elden Ring 1.17") : "Elden Ring";
             }
             homeFolderInfo.setText(problem == null ? details : AppLanguage.text(problem));
         }

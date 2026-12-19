@@ -399,7 +399,8 @@ void FpsCounter() {
     const ImVec4 green(.55f,1.f,.14f,1),purple(.88f,.34f,1,1),cyan(.12f,.86f,1,1);
     const ImVec4 normal=ImGui::GetStyle().Colors[ImGuiCol_Text],muted=ImGui::GetStyle().Colors[ImGuiCol_TextDisabled];
     char fps_text[96],temp[128];
-    presented_fps.Format(fps_text,sizeof(fps_text),settings.frame_gen==BbSettings::FrameGenLsfg?settings.frame_gen_multiplier.load():1);
+    if(settings.elden_ring) presented_fps.Elden(fps_text,sizeof(fps_text),settings.zero_factor.load());
+    else presented_fps.Format(fps_text,sizeof(fps_text),settings.frame_gen==BbSettings::FrameGenLsfg?settings.frame_gen_multiplier.load():1);
     BbHudText::Lines lines={{{fps_text,green}}};
     if(settings.hud_mode>1) {
         const float real_ms=presented_fps.real_fps>0?1000.f/presented_fps.real_fps:0.f;
@@ -411,10 +412,14 @@ void FpsCounter() {
         BbHudText::Line utilization={{temp,purple},{" · ",muted}};
         if(settings.elden_ring) {
             const auto cores=std::max(1u,std::thread::hardware_concurrency());
-            std::snprintf(temp,sizeof(temp),"CPU app %.0f%% (%.1f/%u)",sample.cpu_percent,sample.cpu_percent*cores/100.f,cores);
+            if(settings.hud_mode==1)std::snprintf(temp,sizeof(temp),"CPU %.0f%%",sample.cpu_percent);
+            else std::snprintf(temp,sizeof(temp),"CPU app %.0f%% (%.1f/%u)",sample.cpu_percent,sample.cpu_percent*cores/100.f,cores);
         } else std::snprintf(temp,sizeof(temp),"CPU %.0f%%",sample.cpu_percent);
         utilization.push_back({temp,cyan});
-        lines.push_back(std::move(utilization));
+        if(settings.elden_ring && settings.hud_mode==1){
+            lines[0].push_back({" · ",muted});
+            lines[0].insert(lines[0].end(),utilization.begin(),utilization.end());
+        } else lines.push_back(std::move(utilization));
         BbHudText::Line detail;
         if(settings.upscaler!=BbSettings::UpscalerOff) {
             const char* res=std::getenv("BB_RENDER_RES");
@@ -431,7 +436,7 @@ void FpsCounter() {
     const ImVec2 padding(12*base_scale,7*base_scale);
     const auto layout=BbHudText::Measure(lines,21*base_scale*settings.hud_scale.load(),viewport->WorkSize.x-2*pad,padding);
     ImGui::SetNextWindowSize(layout.size,ImGuiCond_Always);
-    ImGui::SetNextWindowBgAlpha(.52f);
+    ImGui::SetNextWindowBgAlpha(settings.elden_ring?.72f:.52f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,padding);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,6*base_scale);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize,0);
@@ -864,7 +869,20 @@ static void StartMemoryLog() {
 
 void NotePresentedFrame(bool original, bool generated) {
     const double now=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    if (BbSettings::Get().elden_ring) {
+        static int last_factor=1;
+        const int factor=BbSettings::Get().zero_factor.load();
+        if(factor!=last_factor) {
+            presented_fps={};
+            last_factor=factor;
+        }
+    }
     presented_fps.Presented(now,original,generated);
+    if (BbSettings::Get().elden_ring && presented_fps.start==now) {
+        const unsigned real=unsigned(std::lround(presented_fps.real_fps));
+        const unsigned total=unsigned(std::lround(presented_fps.real_fps+presented_fps.generated_fps));
+        BbSettings::Get().menu_fps.store((real<<16)|total,std::memory_order_relaxed);
+    }
 #ifdef __ANDROID__
     if (original && BbSettings::Get().spider_man) {
         struct Sample {

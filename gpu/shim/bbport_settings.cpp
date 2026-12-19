@@ -40,6 +40,8 @@ void Set(Values& v, const std::string& key, const std::string& value) {
                 v.upscaler = u;
             }
         }
+    } else if (key == "elden_zerofg") {
+        v.zero_factor = i >= 2 && i <= 4 ? i : 1;
     } else if (key == "frame_gen") {
         for (int g = 0; g < FrameGenCount; ++g) {
             if (value == FrameGenName(g)) {
@@ -267,6 +269,7 @@ void Save() {
     if(v.elden_ring)for(int style=0;style<2;++style)for(int i=0;i<18;++i)
         if(auto word=v.er_layout[style][i].load())
             std::fprintf(file,"er_layout_%d_%d=%llx\n",style,i,static_cast<unsigned long long>(word));
+    if (v.elden_ring) std::fprintf(file,"elden_zerofg=%d\n",v.zero_factor.load());
     if (v.elden_ring) std::fprintf(file,"er_classic=%d\n",int(v.er_classic.load()));
     std::fprintf(file,"touch_mobile=%d\nhud_mode=%d\nhud_position=%d\nhud_scale=%.2f\n",int(v.touch_mobile.load()),v.hud_mode.load(),v.hud_position.load(),v.hud_scale.load());
     // Read by run.sh at start.
