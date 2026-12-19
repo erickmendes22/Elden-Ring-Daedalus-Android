@@ -149,6 +149,10 @@ else
     export BB_ELDEN_SPIRV_TOOLS=OFF
 fi
 unset ER_BBR_SRC
+if [ "$ELDEN_RING" = 1 ] && [ "$BB_GUEST_BACKEND" = FEX ]; then
+    bash "$HERE/stage_elden_aot.sh"
+    export ER_BBR_SRC="$WORK/elden-bbr/src"
+fi
 echo "== the loader, the renderer, the launcher's library"
 DEPS=$WORK/deps OUT=$PORT_BUILD FEX_SOURCE_DIR=$WORK/fex FEX_BUILD_DIR=$WORK/fex-android \
     ADRENOTOOLS_SOURCE_DIR=$WORK/libadrenotools ADRENOTOOLS_BUILD_DIR=$WORK/adrenotools-android \
@@ -167,6 +171,9 @@ PKG_LIB=$WORK/pkg/liborbis_pkg.so
 echo "== the APK"
 ASSETS=$WORK/assets
 rm -rf "$ASSETS"; mkdir -p "$ASSETS"
+if [ -n "${ER_BBR_SRC:-}" ]; then
+    cp -r "$WORK/elden-bbr/out/android-aot/assets/aot" "$ASSETS/"
+fi
 MESA_SOURCE=$WORK/mesa
 TURNIP_LIB=$WORK/turnip-android/libvulkan_freedreno.so
 if [ "$ELDEN_RING" = 1 ]; then

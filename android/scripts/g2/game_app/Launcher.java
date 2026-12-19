@@ -427,7 +427,7 @@ public class Launcher extends Activity {
         android.widget.CompoundButton.OnCheckedChangeListener listener = (source,enabled) -> {
             CheckBox other = source == home ? patches : home;
             if (other.isChecked() == enabled) return;
-            prefs.edit().putBoolean("er_aot_v1",enabled).apply();
+            prefs.edit().putBoolean("er_native_aot_13",enabled).apply();
             other.setChecked(enabled);
         };
         home.setOnCheckedChangeListener(listener);
@@ -523,7 +523,7 @@ public class Launcher extends Activity {
         }
         games.addView(gameSelect);
         playButton = primaryButton(games, standalone ? "Play" : "CONTINUE ADVENTURE", v -> play());
-        final CheckBox homeAot = ring ? check(games,er("Hybrid AOT · ARM64 (experimental)","AOT híbrido · ARM64 (experimental)"),"er_aot_v1",false) : null;
+        final CheckBox homeAot = ring ? check(games,er("Native ARM64 AOT (experimental)","AOT nativo ARM64 (experimental)"),"er_native_aot_13",false) : null;
         button(games,"Choose game folder",v->{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),PICK_FOLDER);});
         if (standalone) {
             homeAccessButton = button(games, "Allow access to all files", v -> requestStorageAccess());
@@ -588,10 +588,10 @@ public class Launcher extends Activity {
             check(options,"60 FPS","elden_patch_60fps",true);
             note(options,"Changes apply on the next game start.");
             LinearLayout cpu=card(patches,"CPU");
-            final CheckBox patchAot = check(cpu,er("Hybrid AOT · ARM64 (experimental)","AOT híbrido · ARM64 (experimental)"),"er_aot_v1",false);
+            final CheckBox patchAot = check(cpu,er("Native ARM64 AOT (experimental)","AOT nativo ARM64 (experimental)"),"er_native_aot_13",false);
             linkAotControls(homeAot,patchAot);
-            note(cpu,er("Learns blocks on first launch. Precompiles them before play on later launches. FEX handles the rest.",
-                        "Aprende blocos na primeira execução. Nas próximas, pré-compila antes de jogar. O FEX executa os demais."));
+            note(cpu,er("Compiles the game on this device before play. Keep this screen open. Disable to use FEX.",
+                        "Compila o jogo no aparelho antes de jogar. Mantenha esta tela aberta. Desative para usar o FEX."));
             LinearLayout effects=card(patches,er("IMAGE EFFECTS","EFEITOS DE IMAGEM"));
             erPatch(effects,PatchRecipe.EldenEffect.DOF,"Desativar profundidade de campo");
             erPatch(effects,PatchRecipe.EldenEffect.BLOOM,"Desativar brilho difuso (bloom)");
@@ -1634,7 +1634,14 @@ public class Launcher extends Activity {
         monitor.stop();
         super.onPause();
     }
+    private EldenAot.Job compiling;
+    @Override protected void onDestroy() {
+        if(compiling!=null) compiling.cancel();
+        super.onDestroy();
+    }
     private void launchGame() {
+        if(compiling!=null) return;
+        File selectedBoot=null, selectedPatch=null;
         if(!Environment.isExternalStorageManager()){requestStorageAccess();return;}
         if (standaloneApp()) {
             String problem = problems(folder());
@@ -1732,6 +1739,10 @@ public class Launcher extends Activity {
                 }
             }
 
+            if(elden) {
+                selectedBoot=boot;
+                selectedPatch=preset==null?null:new File(preset);
+            }
             StringBuilder args = new StringBuilder();
             args.append(out).append("/boot-linked.bin\n--content-profile\n").append(out).append("/content.bin\n")
                 .append("--app0\n").append(dir).append("\n--user\n").append(d).append("/user\n")
@@ -1856,7 +1867,54 @@ public class Launcher extends Activity {
         RadioButton pad = touchPad.findViewById(touchPad.getCheckedRadioButtonId());
         if (pad != null) iniPut("touch_pad", (String) pad.getTag());
         if (report.length() > 0) status(report.toString());
+        if(elden && prefs.getBoolean("er_native_aot_13",false)){
+            compileNative(new File(dir),selectedBoot,selectedPatch);
+        } else openRuntime(null);
+    }
+    private void compileNative(File game, File boot, File patch) {
+        final EldenAot.Job job=new EldenAot.Job();
+        compiling=job;
+        android.app.AlertDialog progress=new android.app.AlertDialog.Builder(this)
+            .setTitle("AOT ARM64")
+            .setMessage(er("Preparing native code…","Preparando código nativo…"))
+            .setCancelable(false)
+            .setNegativeButton(er("Cancel","Cancelar"),null).show();
+        progress.getButton(-2).setOnClickListener(v->{
+            job.cancel();
+            progress.getButton(-2).setEnabled(false);
+            progress.setMessage(er("Stopping…","Interrompendo…"));
+        });
+        progress.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        new Thread(()->{
+            File output=null;
+            String error=null;
+            try {
+                output=EldenAot.prepare(this,game,boot,patch,
+                    msg->runOnUiThread(()->{if(progress.isShowing()&&!job.cancelled)progress.setMessage(msg);}),job);
+            } catch(Exception e) { error=e.toString(); }
+            final File result=output;
+            final String reason=error;
+            runOnUiThread(()->{
+                compiling=null;
+                if(isDestroyed()||isFinishing())return;
+                progress.dismiss();
+                if(job.cancelled) status(er("Compilation cancelled","Compilação interrompida"));
+                else if(result==null) {
+                    LogExport.note(this,"Native AOT: "+reason+"\n");
+                    new android.app.AlertDialog.Builder(this).setTitle("AOT ARM64")
+                        .setMessage(reason+"\n"+er("Disable AOT to use FEX.","Desative o AOT para usar o FEX."))
+                        .setPositiveButton(android.R.string.ok,null).show();
+                } else if(hasWindowFocus()||!isStoppedForAot) openRuntime(result);
+                else status(er("AOT ready. Tap Play.","AOT pronto. Toque em Jogar."));
+            });
+        },"EldenAot").start();
+    }
+    private boolean isStoppedForAot;
+    @Override protected void onStop(){isStoppedForAot=true;super.onStop();}
+    @Override protected void onStart(){super.onStart();isStoppedForAot=false;}
+    private void openRuntime(File work) {
         Intent i = new Intent(this, GameActivity.class);
+        if(work!=null)i.putExtra("er_aot_dir",work.getAbsolutePath());
         if (!eldenRingApp()) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         startActivity(i);
         finish();

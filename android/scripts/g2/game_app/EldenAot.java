@@ -13,7 +13,10 @@ final class EldenAot {
     private static final String LIBRARY = "libeldenaot.so";
     private static final String COMPILER_VERSION = "3-tlou-string";
     // The ARM64 optimization level is part of the prepared library's identity.
-    private static final int AOT_CACHE_REVISION = 46;
+    private static final int AOT_CACHE_REVISION = 47;
+    static File root(Context ctx) {
+        return new File(ctx.getFilesDir(),"er-native-"+AOT_CACHE_REVISION);
+    }
     private static final String[] BUNDLE = {
         "helpers-aarch64.o", "libbbcpu-stub.so", "libm.so", "libclang_rt.builtins-aarch64-android.a"
     };
@@ -100,7 +103,7 @@ final class EldenAot {
             throw new IOException("Compilador ARM64 incompatível");
         String bootHash=hash(boot.toPath(),job), patchHash=patches==null?"none":hash(patches.toPath(),job);
         job.check();
-        Path work=Files.createDirectories(ctx.getFilesDir().toPath().resolve("er-aot-v1").resolve(bootHash).resolve(patchHash));
+        Path work=Files.createDirectories(root(ctx).toPath().resolve(bootHash).resolve(patchHash));
         Path input=work.resolve("boot-linked.bin"), ready=work.resolve("ready"), lib=work.resolve(LIBRARY);
         List<Long> extra=AotEntryCoverage.misses(work.resolve("misses.txt"));
         if(Files.isRegularFile(ready)){
@@ -156,7 +159,11 @@ final class EldenAot {
         job.check();
         long n=verifiedUnits(work);
         if(!lib.toFile().setReadOnly())throw new IOException("Não foi possível proteger a biblioteca AOT");
-        Files.write(ready,(digest+hash(input,job)+hash(lib,job)).getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+        Path pending=work.resolve("ready.part");
+        job.check();
+        Files.write(pending,(digest+hash(input,job)+hash(lib,job)).getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+        job.check();
+        Files.move(pending,ready,StandardCopyOption.ATOMIC_MOVE);
         progress.accept("ARM64 pronto · "+n+" unidades");
         return work.toFile();
     }

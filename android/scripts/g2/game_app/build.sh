@@ -92,7 +92,7 @@ fi
 LINK_EXTRA+=(-A "$W/assets")
 cd "$W"
 javac -nowarn -source 11 -target 11 -classpath "$JAR" -d classes \
-    $(find "$SDLJAVA" -name '*.java') $(find "$HERE" -maxdepth 1 -name '*.java' ! -name EldenAot.java)
+    $(find "$SDLJAVA" -name '*.java') $(find "$HERE" -maxdepth 1 -name '*.java')
 "$BT/d8" --release --min-api 33 --lib "$JAR" --output . $(find classes -name '*.class')
 "$BT/aapt2" link -o base.apk -I "$JAR" --manifest "$MANIFEST" \
     --min-sdk-version 33 --target-sdk-version 35 "${LINK_EXTRA[@]}" "$W/resources.zip"
@@ -121,6 +121,12 @@ if [ "$ELDEN_RING" = 1 ]; then
             libmain_aot.so|libbbcpu.so|libbbrecomp.so|liber[0-9]*.so) echo "Unexpected renderer variant: $so" >&2; exit 1 ;;
         esac
     done
+fi
+if [ -n "${ER_BBR_SRC:-}" ]; then
+    for soname in libmain_aot.so libbbcpu.so; do
+        "$STRIP" -o "lib/arm64-v8a/$soname" "$BUILD/$soname"
+    done
+    cp "$WORK/elden-bbr/out/android-aot/jniLibs/arm64-v8a/libbbrecomp.so" lib/arm64-v8a/
 fi
 zip -q base.apk classes.dex
 zip -q -0 -r base.apk lib

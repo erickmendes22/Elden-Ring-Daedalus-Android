@@ -26,33 +26,7 @@ import org.libsdl.app.SDLActivity;
 public class GameActivity extends SDLActivity {
     @Override protected void attachBaseContext(android.content.Context base) {super.attachBaseContext(AppLanguage.attach(base));}
     private boolean gameReady;
-    private volatile File aotPending;
-
-    // This activity runs in the game process. An interrupted boot must never
-    // prevent a clean FEX launch. Keep the marker until the first game frame.
-    private void configureAot(boolean baseGame) throws android.system.ErrnoException {
-        Os.unsetenv("BB_ER_AOT_PROFILE");
-        android.content.SharedPreferences settings=getSharedPreferences("launcher",0);
-        boolean enabled=settings.getBoolean("er_aot_v1",false);
-        try {
-            File cache=getCodeCacheDir();
-            if(cache==null) return;
-            String key=baseGame?"er-aot-v1-100":"er-aot-v1-117";
-            File marker=new File(cache,key+".pending");
-            File profile=new File(cache,key+".map");
-            if(marker.exists()) {
-                if(profile.exists() && !profile.delete()) return;
-                marker.delete();
-                LogExport.note(this,"Elden AOT interrupted startup. Using FEX for this launch.\n");
-                return;
-            }
-            if(!enabled || !marker.createNewFile()) return;
-            aotPending=marker;
-            Os.setenv("BB_ER_AOT_PROFILE",profile.getAbsolutePath(),true);
-        } catch(IOException | SecurityException e) {
-            LogExport.note(this,"Elden AOT cache unavailable. Using FEX.\n");
-        }
-    }
+    private boolean erAot;
     private final EldenCpuMonitor monitor=new EldenCpuMonitor();
     private boolean nativeLibrariesLoaded;
     private void gameState(boolean loading,int mode) {
@@ -62,8 +36,6 @@ public class GameActivity extends SDLActivity {
         }catch(RuntimeException ignored){}
     }
     public void gameStarted(){
-        File marker=aotPending;
-        if(marker!=null){marker.delete();aotPending=null;}
         runOnUiThread(()->{gameReady=true;gameState(false,android.app.GameState.MODE_GAMEPLAY_INTERRUPTIBLE);});}
     @Override protected void onPause(){monitor.stop();gameState(false,android.app.GameState.MODE_NONE);super.onPause();}
     private final List<String> bootArgs = new ArrayList<>();
@@ -77,7 +49,7 @@ public class GameActivity extends SDLActivity {
     @Override protected void onResume() {
         super.onResume();
         if("com.daedalus.eldenring".equals(getPackageName()))
-            monitor.start(this,"Game FEX",null);
+            monitor.start(this,erAot?"Game ARM64":"Game FEX",null);
         gameState(!gameReady,android.app.GameState.MODE_GAMEPLAY_INTERRUPTIBLE);
         setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         getWindow().getDecorView().setSystemUiVisibility(
@@ -282,7 +254,7 @@ public class GameActivity extends SDLActivity {
                 Os.setenv("BB_ELDEN_INLINE_SIGNALS","0",true);
                 Os.setenv("BB_ELDEN_PENDING223","0",true);
                 Os.setenv("BB_ELDEN_GEOMETRY211","0",true);
-                LogExport.note(this, "ER241 empty239=" + !baseGame + " FEX cpuBase=0.2.33 nativeReads=false pending=false inlineSignals=false pipePark=false\n");
+                LogExport.note(this, "ER241 empty239=" + !baseGame + " cpuBase=0.2.33 nativeReads=false pending=false inlineSignals=false pipePark=false\n");
                 Os.setenv("BB_ELDEN_VRS","0",true);
                 Os.setenv("BB_ELDEN_VRS_CUTOUT","0",true);
                 Os.setenv("BB_FRAME_GEN", "off", true);
@@ -293,9 +265,28 @@ public class GameActivity extends SDLActivity {
                                                "BB_UPSCALE_BEFORE_CS", "BB_HUDLESS_PS"}) Os.unsetenv(key);
                 Os.unsetenv("BB_AOT");
                 Os.unsetenv("BB_AOT_MISS_LOG");
-                configureAot(baseGame);
+                Os.unsetenv("BB_ER_AOT_PROFILE");
+                String nativeDir=getIntent().getStringExtra("er_aot_dir");
+                if(nativeDir!=null) {
+                    File work=new File(nativeDir).getCanonicalFile();
+                    File root=EldenAot.root(this).getCanonicalFile();
+                    String prefix=root.getPath()+"/";
+                    if(!work.getPath().startsWith(prefix) ||
+                       !work.getPath().substring(prefix.length()).matches("[a-f0-9]{64}/([a-f0-9]{64}|none)") ||
+                       !new File(work,"ready").isFile() || !new File(work,"libeldenaot.so").isFile() ||
+                       !new File(work,"boot-linked.bin").isFile())
+                        throw new IllegalStateException("Invalid native AOT cache");
+                    Os.setenv("BB_AOT",new File(work,"libeldenaot.so").getPath(),true);
+                    Os.setenv("BB_AOT_MISS_LOG",new File(work,"misses.txt").getPath(),true);
+                    bootArgs.set(0,new File(work,"boot-linked.bin").getPath());
+                    for(String flag:new String[]{"--patches","--patch-labels"}){
+                        int ix=bootArgs.indexOf(flag);
+                        if(ix>=0){bootArgs.remove(ix);bootArgs.remove(ix);}
+                    }
+                    erAot=true;
+                }
                 int p = bootArgs.indexOf("--patches"), label = bootArgs.indexOf("--patch-labels");
-                LogExport.note(this, "ER224 profile=0.2.16 entry=libmain.so renderer=libbbgpu.so experimental=0 mode=0 instances239=" + instances239 + "\n");
+                LogExport.note(this, "ER224 profile=0.2.16 entry="+(erAot?"libmain_aot.so":"libmain.so")+" renderer=libbbgpu.so experimental=0 mode=0 instances239=" + instances239 + "\n");
                 LogExport.note(this, EldenCpuMonitor.launcherSummary());
                 LogExport.note(this, "Launcher patch arguments: " +
                     (p >= 0 && p+1 < bootArgs.size()
@@ -318,7 +309,7 @@ public class GameActivity extends SDLActivity {
         // libbbgpu.so is not loaded on its own: its runtime_* imports live in libmain.so, which
         // loads it as a dependency (the bionic linker looks them up in that load group's root).
         return new String[] {"c++_shared", "SDL3", "avutil", "swresample", "swscale", "avcodec", "avformat",
-                             "main"};
+                             erAot?"main_aot":"main"};
     }
 
     @Override
