@@ -577,6 +577,19 @@ void BufferCache::SmallGuestCopy(const BbCopy::Item& item) {
         BbSettings::Get().elden_ring && scheduler.IsRecordingDeferred() &&
         !BbToggle::Disabled(BbToggle::PoolSmallCopies) &&
         reinterpret_cast<Buffer*>(item.extra)->is_coherent && BbCopy::Enabled()) {
+        // Private coherent reservations only. A guest signal flushes the worker
+        // batch even when it contains just one slice. Keep bounded uploads in
+        // command order with that signal and the submit instead. RecordHostCopy
+        // also publishes completion for direct waits. Vertex snapshots never
+        // enter this path, and larger transfers keep their parallelism.
+        static const bool record_uploads = [] {
+            const char* value = std::getenv("BB_ELDEN_RECORD_UPLOADS");
+            return !value || *value != '0';
+        }();
+        if (record_uploads && item.size <= 512_KB) {
+            scheduler.RecordHostCopy([item] { item.run(item); });
+            return;
+        }
         if (item.size <= 16_KB)
             scheduler.QueueSliceCopy(item);
         else

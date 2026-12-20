@@ -15,7 +15,6 @@
 #include "video_core/renderer_vulkan/elden_draw_policy.h"
 #include "video_core/renderer_vulkan/elden_shadow_probe.h"
 #include "video_core/renderer_vulkan/elden_cpu_sync.h"
-#include "video_core/renderer_vulkan/elden_paced_feed.h"
 #include "video_core/renderer_vulkan/vk_bind_helper.h"
 #include "video_core/renderer_vulkan/vk_camera_motion.h"
 #include "video_core/renderer_vulkan/vk_constant_ring.h"
@@ -572,7 +571,6 @@ private:
     // Written by stage B, reset only after DrainDrawPipe.
     u32 delivery_probe = 48;
     std::atomic<unsigned> delivery_advanced{};
-    EldenCpu::PacedFeed paced_feed{};
     u32 elden_geometry = 0, elden_next_probe = 384;
     u32 elden_closed_probe = 192;
     bool elden_submitted = false, elden_advance = false;

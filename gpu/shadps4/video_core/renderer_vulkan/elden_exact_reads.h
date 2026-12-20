@@ -13,10 +13,8 @@ class ExactReads {
     u32 used{};
 public:
     void Add(const AddressRange& r) {
-        // Nearby vertex streams can alternate between several buffers.
-        // Merge only overlapping or adjacent intervals of the same resource.
-        for (u32 i=used; i && used-i<4; --i) {
-            auto& p=spans[i-1];
+        if (used) {
+            auto& p=spans[used-1];
             if (p.resource==r.resource && (p.range_start<=r.range_end || p.range_start-r.range_end==1) &&
                 (r.range_start<=p.range_end || r.range_start-p.range_end==1)) {
                 p.range_start=std::min(p.range_start,r.range_start);
