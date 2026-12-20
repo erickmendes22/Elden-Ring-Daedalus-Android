@@ -24,8 +24,6 @@
 #include "shader_recompiler/elden_spirv_diagnostics.h"
 #include "shader_recompiler/elden_graphics_recovery.h"
 #include "shader_recompiler/elden_fragment_rate.h"
-#include "elden_native_scene.h"
-#include "elden_ts.h"
 #include "shader_recompiler/info.h"
 #include "shader_recompiler/recompiler.h"
 #include "shader_recompiler/frontend/decode.h"
@@ -1297,10 +1295,7 @@ void PipelineCache::RememberEldenModule(vk::ShaderModule module, std::span<const
     // A cache hit can have no effect metadata and no Sample decorations.
     // Preserve only modules actually required by an opt-in transformation.
     const bool keep_hot = stage == Shader::HwStage::Fragment &&
-        (Er211::KeepSource(hash, std::getenv("BB_ELDEN_GPU211")) ||
-         EldenTS::Target(hash, instance.EldenPassRates()) ||
-         (NativeScene::Target(hash) && (instance.GetModelName() == "Turnip Adreno (TM) 750" ||
-                                       instance.GetModelName() == "Turnip Adreno (TM) 830")));
+        Er211::KeepSource(hash, std::getenv("BB_ELDEN_GPU211"));
     if (instance.GetDriverID() == vk::DriverId::eQualcommProprietary ||
         keep_hot || (source.lane_independent && proof.sample_decorations > 0)) {
         source.words.assign(words.begin(), words.end());

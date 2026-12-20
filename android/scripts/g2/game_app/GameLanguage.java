@@ -1,4 +1,4 @@
-package dev.unchartedg2.game;
+package com.daedalus.eldenring;
 import java.util.Locale;
 /** Orbis system-language IDs consumed by sceSystemServiceParamGetInt in the guest. */
 final class GameLanguage {

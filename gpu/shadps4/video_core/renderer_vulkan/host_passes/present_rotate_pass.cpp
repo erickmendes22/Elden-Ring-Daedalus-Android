@@ -39,7 +39,7 @@ void PresentRotatePass::Create(vk::Device device, vk::Format swapchain_format) {
     const auto vs_module = CompileSPV(FS_TRI_VERT, device);
     const auto fs_module = CompileSPV(PRESENT_ROTATE_FRAG, device);
     ASSERT(vs_module && fs_module);
-    std::array stages{
+    const std::array stages{
         vk::PipelineShaderStageCreateInfo{
             .stage = vk::ShaderStageFlagBits::eVertex,
             .module = vs_module,
@@ -86,30 +86,20 @@ void PresentRotatePass::Create(vk::Device device, vk::Format swapchain_format) {
         .dynamicStateCount = static_cast<u32>(dynamic_states.size()),
         .pDynamicStates = dynamic_states.data(),
     };
-    const auto info = vk::GraphicsPipelineCreateInfo{
-        .pNext = &rendering_ci,
-        .stageCount = static_cast<u32>(stages.size()),
-        .pStages = stages.data(),
-        .pVertexInputState = &vertex_input,
-        .pInputAssemblyState = &input_assembly,
-        .pViewportState = &viewport_state,
-        .pRasterizationState = &raster,
-        .pMultisampleState = &multisample,
-        .pColorBlendState = &blend,
-        .pDynamicState = &dynamic,
-        .layout = *pipeline_layout,
-    };
-    pipeline = Check<"create present rotate pipeline">(device.createGraphicsPipelineUnique({}, info));
-    // Specialize once. The default pipeline remains available if the
-    // optional integer-fetch variant cannot be created.
-    const u32 mode = 1;
-    const vk::SpecializationMapEntry map{0, 0, sizeof(mode)};
-    const vk::SpecializationInfo spec{1, &map, sizeof(mode), &mode};
-    stages[1].pSpecializationInfo = &spec;
-    pixels.reset();
-    auto variant = device.createGraphicsPipelineUnique({}, info);
-    if (variant.result == vk::Result::eErrorDeviceLost) Check(variant.result);
-    if (variant.result == vk::Result::eSuccess) pixels = std::move(variant.value);
+    pipeline = Check<"create present rotate pipeline">(device.createGraphicsPipelineUnique(
+        {}, vk::GraphicsPipelineCreateInfo{
+                .pNext = &rendering_ci,
+                .stageCount = static_cast<u32>(stages.size()),
+                .pStages = stages.data(),
+                .pVertexInputState = &vertex_input,
+                .pInputAssemblyState = &input_assembly,
+                .pViewportState = &viewport_state,
+                .pRasterizationState = &raster,
+                .pMultisampleState = &multisample,
+                .pColorBlendState = &blend,
+                .pDynamicState = &dynamic,
+                .layout = *pipeline_layout,
+            }));
     device.destroyShaderModule(vs_module);
     device.destroyShaderModule(fs_module);
 
@@ -152,9 +142,7 @@ void PresentRotatePass::Render(vk::CommandBuffer cmdbuf, vk::ImageView input, vk
         .colorAttachmentCount = 1,
         .pColorAttachments = &attachment,
     });
-    const bool use_pixels = (quarter_turns & 4u) && pixels;
-    if (!use_pixels) quarter_turns &= 3u;
-    cmdbuf.bindPipeline(vk::PipelineBindPoint::eGraphics, use_pixels ? *pixels : *pipeline);
+    cmdbuf.bindPipeline(vk::PipelineBindPoint::eGraphics, *pipeline);
     cmdbuf.setViewport(0, vk::Viewport{
                               .x = static_cast<float>(rect.offset.x),
                               .y = static_cast<float>(rect.offset.y),

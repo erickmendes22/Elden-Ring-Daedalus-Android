@@ -1,4 +1,4 @@
-package dev.unchartedg2.game;
+package com.daedalus.eldenring;
 public final class TestUpscalePreset {
  public static void main(String[] args) {
   String[] expected={"832x468","1280x720","960x540","832x468","640x360"};

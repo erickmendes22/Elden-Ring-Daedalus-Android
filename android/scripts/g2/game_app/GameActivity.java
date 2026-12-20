@@ -1,4 +1,4 @@
-package dev.unchartedg2.game;
+package com.daedalus.eldenring;
 
 import android.app.Activity;
 import android.content.Intent;
@@ -15,14 +15,7 @@ import java.util.List;
 import java.util.Locale;
 import org.libsdl.app.SDLActivity;
 
-/** SDLActivity running uncharted_pc's loader (libmain.so). Arguments: files/args.txt, one per line
- *  (adb shell: /sdcard/Android/data/dev.unchartedg2.game/files/args.txt); without them the launcher.
- *  sceSystemServiceLoadExec (the collection menu starting U2 or U3, a game going back to the menu)
- *  restarts the app: the port writes files/loadexec.txt (the guest path, then its arguments) and the
- *  next start boots that executable with files/args-u1.txt, args-u2.txt or args-u3.txt (if absent:
- *  args.txt for U1; for U2/U3 args.txt with files/u2 or files/u3 and no patches) and the guest
- *  arguments (--guest-argv). Environment: files/env.txt, then env-u1.txt, env-u2.txt or env-u3.txt
- *  for the game started (KEY=VALUE per line; -KEY removes KEY). */
+/** Runs Elden Ring with the arguments written by Launcher. */
 public class GameActivity extends SDLActivity {
     @Override protected void attachBaseContext(android.content.Context base) {super.attachBaseContext(AppLanguage.attach(base));}
     private boolean gameReady;
@@ -46,8 +39,7 @@ public class GameActivity extends SDLActivity {
 
     @Override protected void onResume() {
         super.onResume();
-        if("com.daedalus.eldenring".equals(getPackageName()))
-            monitor.start(this,"Game FEX",null);
+        monitor.start(this,"Game FEX",null);
         gameState(!gameReady,android.app.GameState.MODE_GAMEPLAY_INTERRUPTIBLE);
         setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         getWindow().getDecorView().setSystemUiVisibility(
@@ -78,42 +70,6 @@ public class GameActivity extends SDLActivity {
         return out;
     }
 
-    /** The game of a boot image, identified by its preparation folder. */
-    private static String gameOf(String bootImage) {
-        File parent = new File(bootImage).getParentFile();
-        String name = parent != null ? parent.getName() : "";
-        switch (name) {
-        case "u2":
-        case "u3":
-        case "spiderman":
-        case "elden-ring":
-            return name;
-        default:
-            return "u1";
-        }
-    }
-
-    /** U2's or U3's arguments made from U1's: the boot image and content profile from files/u2 or
-     *  files/u3, no patches (they are made for one executable). */
-    private static List<String> derived(List<String> u1, String d, String game) {
-        List<String> out = new ArrayList<>();
-        for (int i = 0; i < u1.size(); i++) {
-            String a = u1.get(i);
-            if (i == 0) {
-                out.add(d + "/" + game + "/boot-linked.bin");
-            } else if (a.equals("--content-profile") && i + 1 < u1.size()) {
-                out.add(a);
-                out.add(d + "/" + game + "/content.bin");
-                i++;
-            } else if ((a.equals("--patches") || a.equals("--patch-labels")) && i + 1 < u1.size()) {
-                i++;
-            } else {
-                out.add(a);
-            }
-        }
-        return out;
-    }
-
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         if (savedInstanceState == null) LogExport.start(this);
@@ -138,23 +94,10 @@ public class GameActivity extends SDLActivity {
         File loadexec = new File(d, "loadexec.txt");
         List<String> guest = lines(loadexec, false);
         List<String> selectedArgs = lines(new File(d, "args.txt"), true);
-        String game = null;
+        final String game = "elden-ring";
         if (!guest.isEmpty()) {
             loadexec.renameTo(new File(d, "loadexec-last.txt"));
-            String exe = new File(guest.get(0)).getName().toLowerCase(Locale.ROOT);
-            String selected = selectedArgs.isEmpty() ? "u1" : gameOf(selectedArgs.get(0));
-            if (selected.equals("spiderman") || selected.equals("elden-ring")) {
-                game = selected;
-            } else {
-                game = exe.startsWith("big2") ? "u2" : exe.startsWith("big3") ? "u3" : "u1";
-            }
-            // The menu starts U2 and U3 with "eboot.bin ispartofuccollection"; in that mode U2
-            // stays on a gray loading screen (2026-10-21, not understood yet). They start as on
-            // their own instead: the path only (loadexec-last.txt keeps the whole request).
-            if (game.equals("u2") || game.equals("u3")) guest = guest.subList(0, 1);
-            bootArgs.addAll(lines(new File(d, "args-" + game + ".txt"), true));
-            if (bootArgs.isEmpty() && !game.equals("u1") && new File(d, game + "/boot-linked.bin").isFile())
-                bootArgs.addAll(derived(selectedArgs, d, game));
+            bootArgs.addAll(lines(new File(d, "args-elden-ring.txt"), true));
             try (FileWriter w = new FileWriter(new File(d, "guest-argv.txt"))) {
                 for (String a : guest) w.write(a + "\n");
             } catch (IOException e) {
@@ -162,7 +105,11 @@ public class GameActivity extends SDLActivity {
             }
         }
         if (bootArgs.isEmpty()) bootArgs.addAll(selectedArgs);
-        if (bootArgs.isEmpty()) {
+        // Old or incomplete argument files must go through the launcher again.
+        int profileIndex = bootArgs.indexOf("--game-profile");
+        if (profileIndex < 1 || profileIndex != bootArgs.lastIndexOf("--game-profile") ||
+            profileIndex + 1 >= bootArgs.size() || !game.equals(bootArgs.get(profileIndex + 1))) {
+            bootArgs.clear();
             // Never configured: the launcher finds the game, prepares its files and writes the
             // arguments. SDL starts the game only once the activity resumes, which it will not.
             super.onCreate(savedInstanceState);
@@ -174,22 +121,12 @@ public class GameActivity extends SDLActivity {
             bootArgs.add("--guest-argv");
             bootArgs.add(d + "/guest-argv.txt");
         }
-        if (game == null) game = gameOf(bootArgs.get(0));
         try {
             // The renderer keeps its pipeline cache and settings under $HOME (shadPS4 path_util).
             Os.setenv("HOME", d + "/home", true);
             Os.setenv("XDG_DATA_HOME", d + "/home/.local/share", true);
             Os.setenv("BB_CONFIG", d + "/bbport.ini", true);
             Os.setenv("BB_UI_LANGUAGE",AppLanguage.code(),true);
-            // The collection's shaders the upscaler hooks (docs/upscaler.md; run.py sets the same
-            // on a PC): the camera velocity pass, the first compute after the lit scene, the
-            // first draw into the display buffer. Without them the port never finds the scene and
-            // FSR 3.1 / TAA stay off whatever the panel says. env.txt may override them.
-            if (!game.equals("spiderman") && !game.equals("elden-ring")) {
-                Os.setenv("BB_VELOCITY_PS", "f4b18264", false);
-                Os.setenv("BB_UPSCALE_BEFORE_CS", "aec539f0", false);
-                Os.setenv("BB_HUDLESS_PS", "484cdbf5", false);
-            }
             // Extracted native libraries: hook libraries and custom Vulkan drivers for
             // libadrenotools (BB_VK_DRIVER=libvulkan_freedreno.so selects Turnip).
             Os.setenv("BB_NATIVE_LIB_DIR", getApplicationInfo().nativeLibraryDir, true);
@@ -199,7 +136,7 @@ public class GameActivity extends SDLActivity {
             // the file; the bytes come back in peek.txt.out). A thread polls for the file.
             Os.setenv("BB_PEEK_FILE", d + "/peek.txt", false);
             // files/env.txt: extra environment (KEY=VALUE per line), e.g. BB_DUMP_SHADERS=1; then
-            // the started game's env-u1.txt, env-u2.txt or env-u3.txt (-KEY removes KEY).
+            // Apply the Elden Ring overrides last.
             for (String name : new String[] {"env.txt", "env-" + game + ".txt"}) {
                 for (String line : lines(new File(d, name), true)) {
                     int eq = line.indexOf('=');
@@ -258,8 +195,6 @@ public class GameActivity extends SDLActivity {
                 LogExport.note(this, "ER241 empty239=" + !baseGame + " FEX cpuBase=0.2.33 nativeReads=false pending=false inlineSignals=false pipePark=false\n");
                 Os.setenv("BB_ELDEN_VRS","0",true);
                 Os.setenv("BB_ELDEN_VRS_CUTOUT","0",true);
-                int vrsRate = getSharedPreferences("launcher",0).getInt("er_vrs_rate",0);
-                Os.setenv("BB_ELDEN_VRS_TS", vrsRate == 1 ? "21" : vrsRate == 2 ? "22" : "0", true);
                 Os.setenv("BB_FRAME_GEN", "off", true);
                 Os.setenv("BB_UPSCALER", "off", true);
                 Os.setenv("BB_OBJECT_MOTION", "0", true);

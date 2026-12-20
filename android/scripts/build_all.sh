@@ -15,15 +15,14 @@
 # The resolution recipes (scripts/g2/recipes, no bytes of the game) go into the APK as assets.
 # KEYSTORE, KEYSTORE_PASS: the signing key; by default a debug key made in WORK.
 # With ELDEN_RING=1 the standalone APK is WORK/apk/elden-ring-android.apk.
-# Otherwise the result is WORK/apk/uncharted-android.apk.
 set -euo pipefail
 HERE=$(cd -- "$(dirname -- "$0")" && pwd)
 ROOT=$(cd -- "$HERE/../.." && pwd)
 export WORK=${WORK:?WORK=<directory for the sources and the builds>}
 export NDK=${NDK:-$HOME/android/android-ndk-r30}
 SDK=${SDK:-$HOME/android/sdk}
-APP_ID=${APP_ID:-dev.unchartedandroid}
-export ELDEN_RING=${ELDEN_RING:-0}
+APP_ID=com.daedalus.eldenring
+export ELDEN_RING=1
 export BB_GUEST_BACKEND=${BB_GUEST_BACKEND:-FEX}
 case "$BB_GUEST_BACKEND" in
     FEX) PORT_BUILD=$WORK/build; APK_BUILD=$WORK/apk; DEPS_STEP=deps ;;
@@ -177,11 +176,7 @@ DEPS=$WORK/deps OUT=$PORT_BUILD FEX_SOURCE_DIR=$WORK/fex FEX_BUILD_DIR=$WORK/fex
     { grep -E 'error|FAILED' "$WORK/port.log" | head -20; exit 1; }
 grep -A2 'libadrenotools not found' "$WORK/port.log" || true
 
-APK=uncharted-android.apk
-PKG_LIB=
-if [ "$ELDEN_RING" = 1 ]; then
-    APK=elden-ring-android.apk
-fi
+APK=elden-ring-android.apk
 echo "== PKG installer"
 bash "$HERE/build_pkg.sh" > "$WORK/pkg.log" 2>&1 || { tail -40 "$WORK/pkg.log"; exit 1; }
 PKG_LIB=$WORK/pkg/liborbis_pkg.so
@@ -201,7 +196,6 @@ if [ "$ELDEN_RING" = 1 ]; then
 else
     bash "$HERE/fetch_gen8_driver.sh" "$ASSETS"
 fi
-[ "$ELDEN_RING" = 1 ] || bash "$HERE/fetch_art.sh" "$ASSETS"
 PORT=$ROOT FEX=$WORK/fex MESA=$MESA_SOURCE ADRENOTOOLS=$WORK/libadrenotools DEPS=$WORK/deps \
     bash "$HERE/g2/game_app/licenses.sh" "$ASSETS/licenses.txt" > /dev/null
 KEYSTORE=${KEYSTORE:-$WORK/debug.keystore}

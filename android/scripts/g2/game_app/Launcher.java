@@ -1,7 +1,7 @@
-package dev.unchartedg2.game;
+package com.daedalus.eldenring;
 
-import static dev.unchartedg2.game.PatchRecipe.hex;
-import static dev.unchartedg2.game.PatchRecipe.unhex;
+import static com.daedalus.eldenring.PatchRecipe.hex;
+import static com.daedalus.eldenring.PatchRecipe.unhex;
 
 import android.app.Activity;
 import android.app.ActivityManager;
@@ -52,15 +52,7 @@ import java.util.zip.ZipInputStream;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** The app's first screen: the folder with the user's own decrypted game (a PS4 dump of
- *  Uncharted: The Nathan Drake Collection), the loader's files made from it on the device
- *  (libbbprepare.so: the port's scripts/prepare.py and link_modules.py in C), a few settings,
- *  then GameActivity with files/args*.txt and env*.txt written from them. Nothing of the game
- *  ships with the app: the patch presets are checked against the user's executables first.
- *  adb automation: am start -n <app>/dev.unchartedg2.game.Launcher --es game_dir <path> [--ez backup_saves true]
- *  [--es driver turnip|system|pkg:<name>] [--es driver_zip <path>: install and select that package]
- *  [--es extra_env "KEY=VALUE\\nKEY=VALUE": the extra environment field]
- *  [--ez prepare true] [--ez play true]. */
+/** Standalone launcher for Elden Ring. */
 public class Launcher extends Activity {
     static {
         System.loadLibrary("bbprepare");
@@ -73,24 +65,8 @@ public class Launcher extends Activity {
     static native String sfoValue(String gameDir, String key);
     static native long gpuChipId();
 
-    /** The three games: id, executable, folder under files/ ("" = files/ itself), the
-     *  resolution recipe asset (scripts/g2/recipe_from_preset.py). */
-    private static final String[][] GAMES = {
-        {"u1", "eboot.bin", "", "recipes/u1.json"},
-        {"u2", "big2-ps4_Shipping.elf", "u2", "recipes/u2.json"},
-        {"u3", "big3-ps4_Shipping.elf", "u3", "recipes/u3.json"},
-    };
     private static final String[][] ELDEN_RING = {{"elden-ring", "eboot.bin", "elden-ring", null}};
-    private static final String[][] SPIDER_MAN = {{"spiderman", "eboot.bin", "spiderman", null}};
-    private static final String SPIDER_MAN_PATCHES = "spider-man-patches.json";
-    private boolean spiderManApp() { return "com.daedalus.spiderman".equals(getPackageName()); }
-    private boolean eldenRingApp() { return "com.daedalus.eldenring".equals(getPackageName()); }
-    private boolean standaloneApp() { return spiderManApp() || eldenRingApp(); }
-
-    private String appTitle() {
-        if (eldenRingApp()) return "Elden Ring Daedalus";
-        return spiderManApp() ? "Spider-Man Daedalus" : "Uncharted Daedalus";
-    }
+    private String appTitle() { return "Elden Ring Daedalus"; }
     /** The sizes the game can render at: its own 1920x1080 and three below it, made by the
      *  recipes' byte patches (the display configuration's size pairs and the light tile grid). */
     private static final String[][] RESOLUTIONS = {
@@ -119,7 +95,6 @@ public class Launcher extends Activity {
     private EditText pathEdit, extraEnv;
     private Button accessButton, playButton;
     private Button homeAccessButton;
-    private RadioGroup gameSelect;
     private RadioGroup resolution;
     private RadioGroup fpsLimit;
     private RadioGroup touchPad;
@@ -141,7 +116,7 @@ public class Launcher extends Activity {
         super.onCreate(savedInstanceState);
         gpuChip = gpuChipId();
         // The home screen icon while a game runs: back to it, not a new menu. GameActivity is a
-        // task of its own (singleInstance; after a restart into U2/U3 too) and this activity
+        // The game shares the launcher task and this activity
         // finishes when it starts the game, so the icon found no task of the launcher to resume.
         Intent start = getIntent();
         if (Intent.ACTION_MAIN.equals(start.getAction()) && start.hasCategory(Intent.CATEGORY_LAUNCHER)
@@ -150,7 +125,7 @@ public class Launcher extends Activity {
             return;
         }
         prefs = getSharedPreferences("launcher", MODE_PRIVATE);
-        if (eldenRingApp() && !prefs.getBoolean("er_defaults234",false)) {
+        if (!prefs.getBoolean("er_defaults234",false)) {
             // Legacy 0 meant original grass. Never reinterpret it as a request for no grass.
             prefs.edit().putBoolean("er_defaults234",true).putString("driver","er16")
                 .putInt("er_grass234",4096).remove("er_grass217")
@@ -159,25 +134,15 @@ public class Launcher extends Activity {
                 .remove(PatchRecipe.EldenEffect.DYNAMIC_SHADOWS.preference)
                 .remove("elden_vrs").remove("elden_vrs_cutout").apply();
         }
-        if (eldenRingApp() && prefs.contains("elden_patch_one_shadow_cascade"))
+        if (prefs.contains("elden_patch_one_shadow_cascade"))
             prefs.edit().remove("elden_patch_one_shadow_cascade").apply();
-        if (eldenRingApp() && prefs.contains("er_cpu7_g8"))
+        if (prefs.contains("er_cpu7_g8"))
             prefs.edit().remove("er_cpu7_g8").apply();
         // Scripted tests (adb shell am start ... --es resolution 960x540 --es fps_limit 30): the
         // same settings a finger sets, stored before the views read them.
         if (getIntent().hasExtra("resolution")) prefs.edit().putString("resolution", getIntent().getStringExtra("resolution")).apply();
         if (getIntent().hasExtra("fps_limit")) prefs.edit().putString("fps_limit", getIntent().getStringExtra("fps_limit")).apply();
         if (getIntent().hasExtra("touch_pad")) prefs.edit().putString("touch_pad", getIntent().getStringExtra("touch_pad")).apply();
-        if (!eldenRingApp() && getIntent().hasExtra("driver")) prefs.edit().putString("driver", getIntent().getStringExtra("driver")).apply();
-        if (!eldenRingApp() && getIntent().hasExtra("extra_env")) // "\\n" between the lines (adb passes one string)
-            prefs.edit().putString("extra_env", getIntent().getStringExtra("extra_env").replace("\\n", "\n")).apply();
-        if (!eldenRingApp() && getIntent().hasExtra("driver_zip")) {
-            try (InputStream in = new java.io.FileInputStream(getIntent().getStringExtra("driver_zip"))) {
-                prefs.edit().putString("driver", "pkg:" + installDriver(in, "driver")).apply();
-            } catch (IOException e) {
-                android.util.Log.w("Launcher", "driver_zip: " + e.getMessage());
-            }
-        }
         File d = getExternalFilesDir(null);
         files = d != null ? d : getFilesDir();
         pkgInstaller = new PkgInstaller(this,(active,message)->{busy=active;status(message);refresh();});
@@ -246,7 +211,7 @@ public class Launcher extends Activity {
         for (ActivityManager.AppTask task : am.getAppTasks()) {
             try {
                 ActivityManager.RecentTaskInfo info = task.getTaskInfo();
-                if (eldenRingApp() && info.id == getTaskId()) continue;
+                if (info.id == getTaskId()) continue;
                 if (info.isRunning && info.baseActivity != null
                         && GameActivity.class.getName().equals(info.baseActivity.getClassName())) {
                     task.moveToFront();
@@ -277,7 +242,7 @@ public class Launcher extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (eldenRingApp()) monitor.start(this,"Launcher",null);
+        monitor.start(this,"Launcher",null);
         refresh(); // back from permissions
         if(pendingPkg>=0 && Environment.isExternalStorageManager()){int mode=pendingPkg;pendingPkg=-1;pkgInstaller.pick(mode);}
     }
@@ -289,17 +254,10 @@ public class Launcher extends Activity {
     private int accent, muted, cardColor;
 
     private void initPalette() {
-        boolean spiderMan = spiderManApp();
-        accent = spiderMan ? 0xFFF88987 : 0xFFCBA66B;
-        muted = spiderMan ? 0xFFD4B6B7 : 0xFFB9AC94;
-        cardColor = spiderMan ? 0xEF251B22 : 0xEF191D1A;
-        int systemBar = spiderMan ? 0xFF151119 : 0xFF101511;
-        if (eldenRingApp()) {
-            accent = 0xFFE5C47F;
-            muted = 0xFFB3C6BB;
-            cardColor = 0xF0142925;
-            systemBar = 0xFF091916;
-        }
+        accent = 0xFFE5C47F;
+        muted = 0xFFB3C6BB;
+        cardColor = 0xF0142925;
+        int systemBar = 0xFF091916;
         getWindow().setStatusBarColor(systemBar);
         getWindow().setNavigationBarColor(systemBar);
     }
@@ -327,7 +285,7 @@ public class Launcher extends Activity {
         c.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(cardColor);
-        bg.setStroke(dp(1), eldenRingApp() ? 0x52688B78 : 0x555F553A);
+        bg.setStroke(dp(1), 0x52688B78);
         bg.setCornerRadius(dp(16));
         c.setBackground(bg);
         c.setPadding(dp(18), dp(12), dp(18), dp(16));
@@ -393,7 +351,7 @@ public class Launcher extends Activity {
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(new ColorStateList(new int[][] {{-android.R.attr.state_enabled}, {}},
                                        new int[] {(accent & 0x00FFFFFF) | 0x59000000, accent}));
-        if (eldenRingApp()) {
+        {
             b.setTypeface(Typeface.create("serif",Typeface.BOLD));
             b.setLetterSpacing(.07f);
             b.setTextSize(21);
@@ -401,7 +359,7 @@ public class Launcher extends Activity {
             bg.setOrientation(GradientDrawable.Orientation.LEFT_RIGHT);
             bg.setStroke(dp(1),0xFFF5D89C);
         }
-        bg.setCornerRadius(dp(eldenRingApp()?14:28));
+        bg.setCornerRadius(dp(14));
         b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), bg, null));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56));
         lp.topMargin = dp(14);
@@ -412,7 +370,7 @@ public class Launcher extends Activity {
     private CheckBox check(LinearLayout parent, String s, String key, boolean byDefault) {
         CheckBox c = new CheckBox(this);
         c.setText(AppLanguage.text(s));
-        if (eldenRingApp()) {
+        {
             c.setMinHeight(dp(48));
             c.setTextSize(15);
             c.setPadding(dp(8),dp(5),0,dp(5));
@@ -431,25 +389,17 @@ public class Launcher extends Activity {
 
     private void buildViews() {
         initPalette();
-        boolean spiderMan = spiderManApp();
-        boolean standalone = standaloneApp();
-        boolean ring = eldenRingApp();
+        final boolean ring = true;
         boolean wide = ring && getResources().getConfiguration().screenWidthDp >= 640;
         LinearLayout shell = new LinearLayout(this);
         shell.setOrientation(LinearLayout.VERTICAL);
         shell.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-            ring ? new int[] {0xFF16342A,0xFF081916,0xFF111D1B} : spiderMan ? new int[] {0xFF351821, 0xFF14131C, 0xFF241A27}
-                      : new int[] {0xFF26342A, 0xFF111713, 0xFF1D1913}));
+            new int[] {0xFF16342A,0xFF081916,0xFF111D1B}));
         TextView brand = text(shell, appTitle(), 26, true);
         brand.setTypeface(Typeface.create("serif", Typeface.BOLD));
         brand.setLetterSpacing(0.025f);
         if (ring) brand.setVisibility(View.GONE);
         brand.setPadding(dp(22), dp(14), dp(16), 0);
-        if (!standalone) {
-            TextView subtitle = note(shell, "THE NATHAN DRAKE COLLECTION");
-            subtitle.setTextSize(11);
-            subtitle.setPadding(dp(22), 0, dp(16), dp(8));
-        }
         ScrollView scroll = new ScrollView(this);
         pageScroll=scroll;
         scroll.setFillViewport(true);
@@ -467,7 +417,6 @@ public class Launcher extends Activity {
             pages[n].setVisibility(n == selectedPage ? View.VISIBLE : View.GONE);
         }
         LinearLayout home = pages[0], patches = pages[1], config = pages[2], about = pages[3];
-        if (!standalone) addUnchartedArtwork(home);
         LinearLayout launchArea = home;
         if (ring) {
             if (wide) {
@@ -479,21 +428,7 @@ public class Launcher extends Activity {
                 strip.addView(launchArea,new LinearLayout.LayoutParams(0,-2,1f));
             } else addEldenArt(home,false);
         }
-        LinearLayout games = card(launchArea, ring ? er("YOUR GAME","SEU JOGO")
-            : standalone ? "GAME INSTALLATION" : "CHOOSE YOUR ADVENTURE");
-        gameSelect = new RadioGroup(this);
-        String[] names = {"UNCHARTED  ·  Drake's Fortune", "UNCHARTED 2  ·  Among Thieves", "UNCHARTED 3  ·  Drake's Deception"};
-        for (int n = 0; n < GAMES.length; n++) {
-            RadioButton game = new RadioButton(this);
-            game.setId(View.generateViewId()); game.setTag(GAMES[n][0]);
-            game.setText(AppLanguage.text(names[n])); game.setMinHeight(dp(56));
-            gameSelect.addView(game);
-            if (GAMES[n][0].equals(prefs.getString("selected_game", "u1"))) gameSelect.check(game.getId());
-        }
-        gameSelect.setOnCheckedChangeListener((group, id) -> {
-            RadioButton game = group.findViewById(id);
-            if (game != null) prefs.edit().putString("selected_game", (String)game.getTag()).apply();
-        });
+        LinearLayout games = card(launchArea, er("YOUR GAME","SEU JOGO"));
         if (ring) {
             // Load only the installed game's icon. The launcher thumbnail follows the selected game.
             eldenCover=new android.widget.ImageView(this);
@@ -510,10 +445,9 @@ public class Launcher extends Activity {
             library.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
             games.addView(library);
         }
-        games.addView(gameSelect);
-        playButton = primaryButton(games, standalone ? "Play" : "CONTINUE ADVENTURE", v -> play());
+        playButton = primaryButton(games, "Play", v -> play());
         button(games,"Choose game folder",v->{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),PICK_FOLDER);});
-        if (standalone) {
+        {
             homeAccessButton = button(games, "Allow access to all files", v -> requestStorageAccess());
             homeFolderInfo = note(games, "");
             if (ring) {
@@ -528,9 +462,6 @@ public class Launcher extends Activity {
                     .setItems(items,(dialog,which)->installPkg(which))
                     .setNegativeButton(AppLanguage.text("Cancel"),null).show();
             });
-        } else if (!standalone) {
-            button(games,"Install game PKG",v->installPkg(false));
-            button(games,"Install update PKG",v->installPkg(true));
         }
         statusText = note(shell, "");
         statusText.setPadding(dp(22), 0, dp(22), dp(4));
@@ -559,8 +490,7 @@ public class Launcher extends Activity {
 
 
         LinearLayout page = root;
-        if (spiderMan) buildSpiderManPatchOptions(patches);
-        else if (eldenRingApp()) {
+        {
             LinearLayout options=card(patches,er("RESOLUTION & FPS","RESOLUÇÃO E FPS"));
             final String[] sizes=PatchRecipe.ELDEN_RESOLUTIONS.toArray(new String[0]);
             String[] labels=new String[sizes.length];
@@ -573,23 +503,6 @@ public class Launcher extends Activity {
                     choose.setText(er("Resolution","Resolução")+"  ·  "+labels[n]);
                     dialog.dismiss();
                 }).setNegativeButton(AppLanguage.text("Cancel"),null).show());
-            final String[] rates = {er("Off","Desligado"), "2×1", "2×2"};
-            final String rateTitle = er("VRS · Transparency and shadows", "VRS · Transparências e sombras");
-            final int selectedRate = prefs.getInt("er_vrs_rate", 0);
-            Button rateButton = button(options, rateTitle + "  ·  " +
-                    rates[selectedRate == 1 || selectedRate == 2 ? selectedRate : 0], null);
-            rateButton.setOnClickListener(v -> {
-                int currentRate = prefs.getInt("er_vrs_rate", 0);
-                new ExpeditionDialog(this).setTitle(rateTitle)
-                    .setSingleChoiceItems(rates, currentRate == 1 || currentRate == 2 ? currentRate : 0,
-                        (dialog,n) -> {
-                            prefs.edit().putInt("er_vrs_rate", n).apply();
-                            rateButton.setText(rateTitle + "  ·  " + rates[n]);
-                            dialog.dismiss();
-                        }).setNegativeButton(AppLanguage.text("Cancel"),null).show();
-            });
-            note(options, er("2×2 can soften shadow edges. Unsupported rates use full quality.",
-                             "2×2 pode suavizar as bordas das sombras. Taxas sem suporte mantêm a qualidade integral."));
             check(options,"60 FPS","elden_patch_60fps",true);
             note(options,"Changes apply on the next game start.");
             LinearLayout effects=card(patches,er("IMAGE EFFECTS","EFEITOS DE IMAGEM"));
@@ -613,45 +526,14 @@ public class Launcher extends Activity {
             note(detail,er("Reduced density may leave gaps in the grass.",
                            "A densidade reduzida pode deixar falhas na vegetação."));
         }
-        else if (!standalone) {
-            root = card(patches, "RESOLUTION PATCHES"); // the settings widgets below go into the card
-            text(root, "The game renders at:", 14, false);
-            resolution = new RadioGroup(this); // retained for diagnostic source compatibility
-            Button resolutionChoice=button(root,"Internal resolution · "+chosenResolution(),null);
-            resolutionChoice.setOnClickListener(v->{
-                String[] labels=new String[RESOLUTIONS.length];int selected=0;
-                for(int n=0;n<labels.length;n++){labels[n]=RESOLUTIONS[n][0];if(labels[n].equals(chosenResolution()))selected=n;}
-                new ExpeditionDialog(this).setTitle(AppLanguage.text("Internal resolution")).setSingleChoiceItems(labels,selected,(dialog,which)->{
-                    prefs.edit().putString("resolution",RESOLUTIONS[which][0]).apply();
-                    resolutionChoice.setText(AppLanguage.text("Internal resolution · "+RESOLUTIONS[which][0]));dialog.dismiss();
-                }).setNegativeButton("Cancel",null).show();
-            });
-            note(root,"Changes apply on the next game start.");
-            buildPatchOptions(patches);
-        } else {
-            note(card(patches, "Patches"), "This build uses the original game settings.");
-        }
         LinearLayout displayCard = card(home, "DISPLAY & PERFORMANCE");
         android.widget.Switch fullscreen=new android.widget.Switch(this);
         fullscreen.setText(AppLanguage.text("Fullscreen"));fullscreen.setTextColor(0xFFF4EFDF);fullscreen.setMinHeight(dp(54));
         fullscreen.setChecked("1".equals(iniGet("fullscreen")));
         fullscreen.setOnCheckedChangeListener((view,on)->iniPut("fullscreen",on?"1":"0"));displayCard.addView(fullscreen);
-        if (!ring) note(displayCard,"Off: original aspect ratio. On: fill the screen.");
-        if (!standalone) {
-            Button upscaleChoice=button(displayCard,"Upscale · "+upscaleLabel(prefs.getInt("mobile_upscale",0)),null);
-            upscaleChoice.setOnClickListener(v->{
-                String[] labels={"Off · manual resolution","FSR 3.1 Native AA · 720p","FSR 3.1 Quality · 540p → 720p","FSR 3.1 Balanced · 468p → 720p","FSR 3.1 Performance · 360p → 720p"};
-                int[] values={0,1,2,3,4};int selected=0;
-                for(int n=0;n<values.length;n++)if(values[n]==prefs.getInt("mobile_upscale",0))selected=n;
-                new ExpeditionDialog(this).setTitle(AppLanguage.text("Upscale")).setSingleChoiceItems(labels,selected,(dialog,which)->{
-                    prefs.edit().putInt("mobile_upscale",values[which]).apply();
-                    upscaleChoice.setText(AppLanguage.text("Upscale · "+upscaleLabel(values[which])));dialog.dismiss();
-                }).setNegativeButton("Cancel",null).show();
-            });
-        }
         button(displayCard,"Performance HUD",v->{
             String[] labels=ring ? new String[]{AppLanguage.text("Minimal")+" · FPS",AppLanguage.text("Compact"),AppLanguage.text("Full")} : new String[]{"Minimal · FPS","Compact · FPS / GPU / CPU / RAM",
-                standalone ? "Full · FPS / GPU / CPU / RAM" : "Full · FPS / GPU / CPU / RAM / FSR"};
+                "Full · FPS / GPU / CPU / RAM"};
             int selected=1;try{selected=Integer.parseInt(iniGet("hud_mode"));}catch(Exception ignored){}
             new ExpeditionDialog(this).setTitle(AppLanguage.text("HUD style")).setSingleChoiceItems(labels,selected,(dialog,which)->{iniPut("hud_mode",Integer.toString(which));dialog.dismiss();}).setNegativeButton("Cancel",null).show();
         });
@@ -677,8 +559,6 @@ public class Launcher extends Activity {
             button(driverRow, ring ? er("Remove","Remover") : "Remove", v -> removeDriver());
             if (ring) note(root,er("Use only trusted ARM64 drivers.",
                 "Use apenas drivers ARM64 confiáveis."));
-            else if (!spiderMan || hasBundledTurnip())
-                text(root, "Use bundled Turnip on Adreno. Custom driver ZIPs need compatibility testing.", 14, false);
         }
         root = displayCard;
         ActivityManager.MemoryInfo memory = new ActivityManager.MemoryInfo();
@@ -807,7 +687,7 @@ public class Launcher extends Activity {
         LinearLayout helpCard = card(config, "DIAGNOSTICS");
         if (!ring) note(helpCard, "Export the game log to a folder of your choice.");
         button(helpCard, "Export log", v -> LogExport.pick(this));
-        if (eldenRingApp()) {
+        {
             LinearLayout advanced=new LinearLayout(this);
             advanced.setOrientation(LinearLayout.VERTICAL);
             advanced.setVisibility(View.GONE);
@@ -823,31 +703,10 @@ public class Launcher extends Activity {
             check(advanced, er("Detailed GPU A/B comparison", "Comparação A/B detalhada da GPU"), "er_pair_timings", false);
             button(advanced, "Export GPU capture", v -> LogExport.pickCapture(this));
         }
-        String version=ring?"—":"0.2.5";try{version=getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception ignored){}
-        if (ring) eldenAbout(about,version);
-        else {
-            LinearLayout aboutCard=card(about,appTitle());
-            text(aboutCard,AppLanguage.text("Version")+" "+version,20,true);
-            note(aboutCard,"Android port with a Bionic runtime.");
-            text(aboutCard,"Fork and modifications:",15,true);
-            note(aboutCard,"erickmendes22 · Daedalus Emulator");
-            button(aboutCard,"YouTube · @daedalusemulator",v->openLink("https://www.youtube.com/@daedalusemulator"));
-            LinearLayout credits=card(about,"Project credits");
-            if (!standalone) {
-                text(aboutCard,"Base project:",15,true);
-                note(aboutCard,"revvv991/uncharted-android · Supermedo/uncharted_pc");
-                note(aboutCard,"No game files or Lossless.dll are included.");
-                button(aboutCard,"GitHub · Uncharted Daedalus",v->openLink("https://github.com/erickmendes22/uncharted-android"));
-                button(credits,"revvv991 · Uncharted Android",v->openLink("https://github.com/revvv991/uncharted-android"));
-                button(credits,"Supermedo · uncharted_pc",v->openLink("https://github.com/Supermedo/uncharted_pc"));
-                button(credits,"ducvd89 · Bloodborne Android",v->openLink("https://github.com/ducvd89/Bloodborne-Android"));
-                button(credits,"RedVorteX-TV · Uncharted-arm",v->openLink("https://github.com/RedVorteX-TV/Uncharted-arm"));
-            }
-            button(credits,"Licenses and upstream credits",v->showLicenses());
-            LinearLayout help=card(about,"CONTROLS");
-            note(help,"Left: movement. Right: camera.");
-            note(help,"Open the menu with its button, a right-edge swipe or L3+R3.");
-        }
+        String version="—";
+        try { version=getPackageManager().getPackageInfo(getPackageName(),0).versionName; }
+        catch (android.content.pm.PackageManager.NameNotFoundException ignored) {}
+        eldenAbout(about,version);
         shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout nav = new LinearLayout(this);
         nav.setPadding(dp(8), dp(6), dp(8), dp(6));
@@ -920,9 +779,9 @@ public class Launcher extends Activity {
         note(section,er("Drag to move. Use two fingers to resize. Tap Apply to save the current style’s layout.","Arraste para mover. Use dois dedos para redimensionar. Toque em Aplicar para salvar o layout do estilo atual."));
         section=card(about,er("PROJECT CREDITS","CRÉDITOS DO PROJETO"));
         text(section,er("Port foundations","Base do port"),15,true);
-        note(section,"revvv991 · Uncharted Android\nSupermedo · uncharted_pc\ndeadinside28 · bloodborne_pc");
+        note(section,"revvv991 · Supermedo · deadinside28");
         text(section,er("Android integration and performance","Integrações Android e desempenho"),15,true);
-        note(section,"ducvd89 · Bloodborne Android\nRedVorteX-TV · Uncharted-arm\nspacepepperoni · uncharted_Linux");
+        note(section,"ducvd89 · RedVorteX-TV · spacepepperoni");
         text(section,er("CPU, graphics and resolution","CPU, gráficos e resolução"),15,true);
         note(section,er("FEX-Emu · FEXCore\nshadPS4 · Vulkan and shaders\nMesa · Turnip / bylaws · libadrenotools\nzenithblue-oss · Bachata S4","FEX-Emu · FEXCore\nshadPS4 · Vulkan e shaders\nMesa · Turnip / bylaws · libadrenotools\nzenithblue-oss · Bachata S4"));
         text(section,er("Interface, controls and media","Interface, controles e mídia"),15,true);
@@ -972,28 +831,6 @@ public class Launcher extends Activity {
         parent.addView(hero,lp);
     }
 
-    private void addUnchartedArtwork(LinearLayout home) {
-        android.widget.FrameLayout hero = new android.widget.FrameLayout(this);
-        android.widget.ImageView artwork = new android.widget.ImageView(this);
-        artwork.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
-        try (java.io.InputStream in = getAssets().open("art/hero.png")) {
-            android.graphics.BitmapFactory.Options options = new android.graphics.BitmapFactory.Options();
-            options.inSampleSize = 2;
-            artwork.setImageBitmap(android.graphics.BitmapFactory.decodeStream(in,null,options));
-        } catch (IOException ignored) {}
-        hero.addView(artwork,new android.widget.FrameLayout.LayoutParams(-1,-1));
-        TextView caption = new TextView(this);
-        caption.setText(AppLanguage.text("THE NATHAN DRAKE COLLECTION\nUNCHARTED DAEDALUS"));
-        caption.setTextColor(0xFFF3DCA6);
-        caption.setTextSize(15);
-        caption.setTypeface(Typeface.DEFAULT_BOLD);
-        caption.setGravity(android.view.Gravity.BOTTOM);
-        caption.setPadding(dp(18),dp(16),dp(18),dp(16));
-        caption.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[]{0x0015110C,0xE615110C}));
-        hero.addView(caption,new android.widget.FrameLayout.LayoutParams(-1,-1));
-        home.addView(hero,new LinearLayout.LayoutParams(-1,dp(210)));
-    }
 
     private final class ExpeditionDialog extends android.app.AlertDialog.Builder {
         ExpeditionDialog(android.content.Context context) { super(context); }
@@ -1063,17 +900,7 @@ public class Launcher extends Activity {
     }
 
     private String[][] gamesIn(String dir) {
-        if (eldenRingApp()) return ELDEN_RING;
-        if (spiderManApp() || (!dir.isEmpty() && new File(dir, "asset_archive").isDirectory()))
-            return SPIDER_MAN;
-        return GAMES;
-    }
-
-    private void findSpiderManFolder() {
-        File games = new File(Environment.getExternalStorageDirectory(), "PS4Games");
-        File[] matches = games.listFiles(dir -> new File(dir, "asset_archive/toc").isFile()
-            && new File(dir, "asset_archive/dag").isFile() && new File(dir, "eboot.bin").isFile());
-        if (matches != null && matches.length == 1) setFolder(matches[0].getAbsolutePath());
+        return ELDEN_RING;
     }
 
     @Override
@@ -1170,12 +997,6 @@ public class Launcher extends Activity {
             if (!new File(dir, m).isFile()) missing.add(m);
         if (games == ELDEN_RING && !new File(dir, ELDEN_RING_WEB_API).isFile())
             missing.add(ELDEN_RING_WEB_API);
-        if (games == SPIDER_MAN) {
-            for (String path : new String[]{"pkg_settings.set", "asset_archive/toc", "asset_archive/dag"}) {
-                File file = new File(dir, path);
-                if (!file.isFile() || !file.canRead() || file.length() == 0) missing.add(path);
-            }
-        }
         if (!missing.isEmpty()) return er("Missing in the folder: ","Arquivos ausentes na pasta: ") + String.join(", ", missing);
         if (games == ELDEN_RING) {
             if(new File(dir,".er-incomplete").exists())return er("Incomplete installation. Reapply the update or choose a complete game.","Instalação incompleta. Reaplique a atualização ou escolha um jogo completo.");
@@ -1194,7 +1015,6 @@ public class Launcher extends Activity {
             File f = new File(dir, g[1]);
             b.append(g[1]).append(' ').append(f.length()).append(' ').append(f.lastModified()).append('\n');
         }
-        if (games == SPIDER_MAN || games == ELDEN_RING)
             for (String path : MODULES) {
                 File f = new File(dir, path);
                 b.append(path).append(' ').append(f.length()).append(' ').append(f.lastModified()).append('\n');
@@ -1214,7 +1034,7 @@ public class Launcher extends Activity {
             File out = g[2].isEmpty() ? files : new File(files, g[2]);
             if (!new File(out, "boot-linked.bin").isFile() || !new File(out, "content.bin").isFile()) return false;
         }
-        if (eldenRingApp()) {
+        {
             String gr = readText(new File(files, "elden-version.txt")).trim();
             if (!"Elden Ring Gr 1.0.0".equals(gr) && !"Elden Ring Gr 1.17.0".equals(gr)) return false;
         }
@@ -1223,7 +1043,6 @@ public class Launcher extends Activity {
 
     private void refresh() {
         boolean access = Environment.isExternalStorageManager();
-        if (access && spiderManApp() && folder().isEmpty()) findSpiderManFolder();
         String dir = folder();
         if (eldenCover!=null) {
             String path=access && !dir.isEmpty()?new File(dir,"sce_sys/icon0.png").getAbsolutePath():"";
@@ -1250,9 +1069,8 @@ public class Launcher extends Activity {
                 },"EldenCover").start();
             }
         }
-        gameSelect.setVisibility(gamesIn(dir) == GAMES ? View.VISIBLE : View.GONE);
         accessButton.setVisibility(access ? View.GONE : View.VISIBLE);
-        if (eldenRingApp() && !AppLanguage.text(dir.isEmpty() ? "(none)" : dir).contentEquals(folderText.getText())) pathEdit.setText(dir);
+        if (!AppLanguage.text(dir.isEmpty() ? "(none)" : dir).contentEquals(folderText.getText())) pathEdit.setText(dir);
         folderText.setText(AppLanguage.text(dir.isEmpty() ? "(none)" : dir));
         String problem = access ? problems(dir) : "Allow the app to read all files first (the game's folder is opened by path).";
         if (problem == null) {
@@ -1265,7 +1083,7 @@ public class Launcher extends Activity {
         if (homeFolderInfo != null) {
             homeAccessButton.setVisibility(access ? View.GONE : View.VISIBLE);
             String details = dir;
-            if (problem == null && eldenRingApp()) {
+            if (problem == null) {
                 details = prepared() ? readText(new File(files,"elden-version.txt")).trim()
                     .replace("Elden Ring Gr 1.0.0","Elden Ring 1.00")
                     .replace("Elden Ring Gr 1.17.0","Elden Ring 1.17") : "Elden Ring";
@@ -1293,7 +1111,7 @@ public class Launcher extends Activity {
         new Thread(() -> {
             String error = null;
             String verifiedVersion = null;
-            if (eldenRingApp()) {
+            {
                 File stampFile = new File(files, "prepared.txt");
                 if (stampFile.exists() && !stampFile.delete()) error = "Cannot reset preparation";
             }
@@ -1302,8 +1120,8 @@ public class Launcher extends Activity {
                 File out = g[2].isEmpty() ? files : new File(files, g[2]);
                 out.mkdirs();
                 status("Preparing " + g[1] + " ...");
-                error = prepareGame(dir, g[1], out.getAbsolutePath(), eldenRingApp());
-                if (error == null && eldenRingApp()) {
+                error = prepareGame(dir, g[1], out.getAbsolutePath(), true);
+                if (error == null) {
                     verifiedVersion = EldenGrass.verifyPrepared(new File(dir, g[1]), out);
                     if (verifiedVersion == null) error = PatchRecipe.eldenFailure;
                 }
@@ -1342,42 +1160,6 @@ public class Launcher extends Activity {
         return PatchRecipe.eldenResolution(prefs.getString("elden_resolution", null));
     }
 
-    private String spiderManResolution() {
-        return prefs.getInt("spider_man_resolution", 720) == 900 ? "1600x900" : "1280x720";
-    }
-
-    private void buildSpiderManPatchOptions(LinearLayout page) {
-        LinearLayout resolutionCard = card(page, "RESOLUTION PATCHES");
-        RadioGroup choices = new RadioGroup(this);
-        choices.setOrientation(RadioGroup.HORIZONTAL);
-        for (int height : new int[]{720, 900}) {
-            RadioButton choice = new RadioButton(this);
-            choice.setText(height == 720 ? "720p · 1280×720" : "900p · 1600×900");
-            choice.setId(View.generateViewId());
-            choice.setTag(height);
-            choices.addView(choice, new RadioGroup.LayoutParams(0, dp(48), 1));
-            if (height == prefs.getInt("spider_man_resolution", 720)) choices.check(choice.getId());
-        }
-        choices.setOnCheckedChangeListener((group, id) -> {
-            RadioButton choice = group.findViewById(id);
-            if (choice != null) prefs.edit().putInt("spider_man_resolution", (int)choice.getTag()).apply();
-        });
-        resolutionCard.addView(choices);
-        note(resolutionCard, "Changes apply on the next game start.");
-
-        LinearLayout options = card(page, "Optional patches");
-        try {
-            JSONArray patches = new JSONObject(readAsset(SPIDER_MAN_PATCHES)).getJSONArray("patches");
-            for (int i = 0; i < patches.length(); i++) {
-                JSONObject patch = patches.getJSONObject(i);
-                if (patch.has("height")) continue;
-                check(options, patch.getString("label"), "spider_man_patch_" + patch.getString("id"), false);
-                note(options, patch.getString("note"));
-            }
-        } catch (org.json.JSONException | NullPointerException error) {
-            note(options, "Patch catalog unavailable.");
-        }
-    }
 
     /** Whether a recipe fits the prepared executable: every write's original bytes hash as the
      *  recipe says (another version of the game has other bytes there). */
@@ -1636,7 +1418,7 @@ public class Launcher extends Activity {
     }
     private void launchGame() {
         if(!Environment.isExternalStorageManager()){requestStorageAccess();return;}
-        if (standaloneApp()) {
+        {
             String problem = problems(folder());
             if (problem != null) {
                 status(problem);
@@ -1650,14 +1432,11 @@ public class Launcher extends Activity {
         if (extraEnv != null) prefs.edit().putString("extra_env", extraEnv.getText().toString()).apply();
         String dir = folder(), d = files.getAbsolutePath();
         String[][] games = gamesIn(dir);
-        boolean spiderman = games == SPIDER_MAN;
-        boolean standalone = games != GAMES;
-        String selected = standalone ? games[0][0] : prefs.getString("selected_game", "u1");
-        int upscale = standalone ? 0 : prefs.getInt("mobile_upscale", 0);
-        final boolean elden = games == ELDEN_RING;
-        final boolean elden60 = elden && prefs.getBoolean("elden_patch_60fps", true);
-        String resolution = spiderman ? spiderManResolution() : elden ? eldenRingResolution() : "1920x1080";
-        if (!standalone) resolution = UpscalePreset.input(upscale, chosenResolution());
+        String selected = games[0][0];
+        final int upscale = 0;
+        final boolean elden = true;
+        final boolean elden60 = prefs.getBoolean("elden_patch_60fps", true);
+        String resolution = eldenRingResolution();
         String[] size = resolution.split("x");
         int width = Integer.parseInt(size[0]), height = Integer.parseInt(size[1]);
         boolean below1080 = height < 1080;
@@ -1665,34 +1444,14 @@ public class Launcher extends Activity {
         new File(files, "user").mkdirs();
         StringBuilder report = new StringBuilder();
         String[] env = new String[games.length];
-        boolean spiderMan60Hz = false;
         for (int i = 0; i < games.length; i++) {
             String[] g = games[i];
             String out = g[2].isEmpty() ? d : d + "/" + g[2];
             String preset = null;
-            // The preset for the chosen size, made from the recipe and the prepared executable;
-            // at 1920x1080 it holds only the writes that apply at every size (empty for U1).
             File boot = new File(out, "boot-linked.bin");
             byte[] made;
             List<String> includedPatches = new ArrayList<>();
-            if (spiderman) {
-                List<String> skipped = new ArrayList<>();
-                try {
-                    JSONObject catalog = new JSONObject(readAsset(SPIDER_MAN_PATCHES));
-                    made = PatchRecipe.spiderMan(catalog, boot, width, height,
-                        id -> prefs.getBoolean("spider_man_patch_" + id, false), skipped, includedPatches);
-                } catch (org.json.JSONException | NullPointerException error) {
-                    made = null;
-                }
-                for (String label : skipped) {
-                    report.append(AppLanguage.text("Incompatible patch")).append(" · ")
-                          .append(AppLanguage.text(label)).append(". ");
-                }
-                if (made == null) {
-                    status(report.append(AppLanguage.text("The selected resolution could not be verified.")).toString());
-                    return;
-                }
-            } else if (elden) {
+            {
                 java.util.EnumSet<PatchRecipe.EldenEffect> effects =
                     java.util.EnumSet.noneOf(PatchRecipe.EldenEffect.class);
                 for (PatchRecipe.EldenEffect effect : PatchRecipe.EldenEffect.values()) {
@@ -1712,8 +1471,6 @@ public class Launcher extends Activity {
                     status(AppLanguage.text("Incompatible patch") + " · " + PatchRecipe.eldenFailure);
                     return;
                 }
-            } else {
-                made = g[3] == null ? null : makePreset(g[3], boot, width, height);
             }
             if (made == null) {
                 if (g[3] != null && below1080)
@@ -1725,7 +1482,7 @@ public class Launcher extends Activity {
                     preset = p.getAbsolutePath();
                 } catch (IOException e) {
                     report.append(g[0].toUpperCase(Locale.ROOT)).append(": cannot write its patches. ");
-                    if (spiderman || elden) {
+                    {
                         status(report.toString());
                         return;
                     }
@@ -1736,23 +1493,22 @@ public class Launcher extends Activity {
             args.append(out).append("/boot-linked.bin\n--content-profile\n").append(out).append("/content.bin\n")
                 .append("--app0\n").append(dir).append("\n--user\n").append(d).append("/user\n")
                 .append("--timeout\n0\n--log\n").append(new File(files,LogExport.gameLogName(this))).append('\n');
-            if (standalone) args.append("--game-profile\n").append(g[0]).append('\n');
+            args.append("--game-profile\n").append(g[0]).append('\n');
             if (preset != null) {
                 args.append("--patches\n").append(preset).append('\n');
                 if (!includedPatches.isEmpty()) {
                     args.append("--patch-labels\n").append(String.join(", ", includedPatches)).append('\n');
-                    spiderMan60Hz = includedPatches.contains("60 FPS");
                 }
             }
             writeText(new File(files, "args-" + g[0] + ".txt"), args.toString());
             if (g[0].equals(selected)) writeText(new File(files, "args.txt"), args.toString());
-            // The movie decoder's picture size goes with a size below 1080p (port 0015).
-            env[i] = !standalone && preset != null && below1080 ? "BB_VDEC_CONTENT=" + width + "x" + height + "\n" : "-BB_VDEC_CONTENT\n";
+            env[i] = "-BB_VDEC_CONTENT\n";
             if(upscale>0 && made!=null)env[i]+="BB_RENDER_RES="+width+"x"+height+"\nBB_OUTPUT_RES="+UpscalePreset.OUTPUT+"\n";
             else env[i]+="-BB_RENDER_RES\n-BB_OUTPUT_RES\n";
             if(upscale>0 && made==null)env[i]+="BB_UPSCALER=none\n";
             if (elden) {
-                env[i] += "-BB_ELDEN_PRESENT_720\nBB_ELDEN_PRESENT_SIZE=" + width + "x" + height + "\n";
+                env[i] += preset != null && width == 1280 && height == 720
+                        ? "BB_ELDEN_PRESENT_720=1\n" : "-BB_ELDEN_PRESENT_720\n";
                 boolean profile = prefs.getBoolean("er_timing239",false) ||
                         prefs.getBoolean("er_pair_timings",false);
                 env[i] += profile
@@ -1764,25 +1520,14 @@ public class Launcher extends Activity {
                 // Revert the aggressive mid-frame submissions from 0.1.33.
                 env[i] += "BB_MIDFRAME_FLUSH=0\n-BB_ADAPTIVE_FLUSH\n-BB_ADAPTIVE_FLUSH_MIN\n";
             }
-            // U2's aiming autofocus reads a 1x1 render result on the CPU: copied back for U2
-            // only, as upstream does (issue #7; it costs elsewhere). More environment overrides.
-            if (g[0].equals("u2") && !extraEnv.getText().toString().contains("BB_TINY_READBACK"))
-                env[i] += "BB_TINY_READBACK=1\n";
         }
         StringBuilder e = new StringBuilder();
         e.append("BB_MOBILE_UPSCALE=0\n");
         if(upscale>0){iniPut("output_res","1280x720");iniPut("upscaler","fsr3");iniPut("preset",Integer.toString(upscale-1));}
         else {iniPut("preset","0");iniPut("upscaler","off");}
         e.append("# Written by the launcher on every start; edit the settings there.\n");
-        e.append("BB_FULLSCREEN=1\nBB_FPS_LOG=").append(eldenRingApp() ? 1 : 0)
+        e.append("BB_FULLSCREEN=1\nBB_FPS_LOG=").append(1)
                 .append("\nBB_THERMAL_LOG=0\nBB_THREAD_NICE=0\n");
-        // The game waits when it is two frames ahead of the GPU side (gnmdriver.cpp): a GPU that
-        // falls behind (shaders compiling, a slow device) made it trip its own command buffer
-        // check (issue #5); no cost on the G2.
-        if (!standalone) {
-            e.append("BB_MIDFRAME_FLUSH=10\nBB_DEFERRED_SUBMIT=1\nBB_SKIN_BATCH=1\n");
-            e.append("BB_CS_SPLIT=256:8f067540\nBB_OBJECT_MOTION=0\nBB_MAX_FRAMES_AHEAD=2\n");
-        }
         e.append("BB_DUMP_REQUEST=").append(d).append("/dump-request\n");
         String cpus = fastCpus();
         if (cpus != null) e.append("BB_RENDER_CPUS=").append(cpus).append('\n');
@@ -1827,7 +1572,6 @@ public class Launcher extends Activity {
             }
         }
         if (!elden && uncapped.isChecked()) e.append("BB_VBLANK_HZ=0\n");
-        if (spiderMan60Hz && spiderman) e.append("BB_SPIDERMAN_FRAME_PACING=1\n");
         if (elden) {
             e.append(prefs.getBoolean("er_pair_timings",false)?"BB_ELDEN_AB216=1\n":"BB_ELDEN_AB216=0\n");
             e.append("BB_ELDEN_PREP214=1\nBB_ELDEN_SDR214=1\nBB_ELDEN_COMMAND_CLUSTER=1\n");
@@ -1850,14 +1594,12 @@ public class Launcher extends Activity {
         RadioButton limit = fpsLimit == null ? null : fpsLimit.findViewById(fpsLimit.getCheckedRadioButtonId());
         if (limit != null) {
             String fps = (String) limit.getTag();
-            // An active 60 FPS guest patch and the older 30 FPS host preset conflict.
-            iniPut("fps_limit", spiderMan60Hz && fps.equals("30") ? "60" : fps);
+            iniPut("fps_limit", fps);
         }
         RadioButton pad = touchPad.findViewById(touchPad.getCheckedRadioButtonId());
         if (pad != null) iniPut("touch_pad", (String) pad.getTag());
         if (report.length() > 0) status(report.toString());
         Intent i = new Intent(this, GameActivity.class);
-        if (!eldenRingApp()) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         startActivity(i);
         finish();
     }
@@ -1888,7 +1630,7 @@ public class Launcher extends Activity {
     }
 
     private String automaticDriver() {
-        if (standaloneApp() && !hasBundledTurnip()) return "system";
+        if (!hasBundledTurnip()) return "system";
         if ((gpuChip >>> 24) == 0x44) {
             try {
                 String asset = "Turnip_Gen8_V37";
@@ -1932,25 +1674,15 @@ public class Launcher extends Activity {
         driverList.removeAllViews();
         drivers = new RadioGroup(this);
         boolean kgsl = new File("/dev/kgsl-3d0").exists();
-        boolean turnip = !standaloneApp() || hasBundledTurnip();
+        boolean turnip = hasBundledTurnip();
         List<String[]> options = new ArrayList<>();
-        String automatic = AppLanguage.text("System Vulkan driver");
-        if (turnip && (gpuChip >>> 24) == 0x44)
-            automatic = "Turnip Gen8 V37 (Adreno 8xx)";
-        else if (turnip && kgsl) automatic = AppLanguage.text("Bundled Turnip") + " (Adreno)";
-        if (eldenRingApp()) {
-            options.add(new String[]{"er16",useER17() ? "TURNIP ER17 · Adreno 7xx" : "TURNIP ER16"});
-            if (useER17()) options.add(new String[]{"er16-force","TURNIP ER16"});
-        } else {
-        options.add(new String[] {"auto", AppLanguage.text("Automatic") + ": " + automatic});
-        if (turnip) options.add(new String[] {"turnip", AppLanguage.text("Bundled Turnip")+" · Mesa 26.2.5 · Adreno"+(kgsl?"":" · "+AppLanguage.text("Adreno GPU not detected"))});
-        options.add(new String[] {"system", AppLanguage.text("System Vulkan driver")+(kgsl?" · "+AppLanguage.text("Untested with these games"):"")});
-        }
+        options.add(new String[]{"er16",useER17() ? "TURNIP ER17 · Adreno 7xx" : "TURNIP ER16"});
+        if (useER17()) options.add(new String[]{"er16-force","TURNIP ER16"});
         File[] installed = driversDir().listFiles(File::isDirectory);
         if (installed != null) {
             java.util.Arrays.sort(installed);
             for (File d : installed) {
-                if (eldenRingApp() && !d.getName().startsWith("custom_")) continue;
+                if (!d.getName().startsWith("custom_")) continue;
                 JSONObject meta = packageMeta(d);
                 String label = meta != null ? meta.optString("name", d.getName()) : d.getName();
                 String version = meta != null ? meta.optString("driverVersion", "") : "";
@@ -1965,7 +1697,7 @@ public class Launcher extends Activity {
             RadioButton b = g.findViewById(id);
             if (b != null) prefs.edit().putString("driver", (String) b.getTag()).apply();
         });
-        String current = prefs.getString("driver", eldenRingApp() ? "er16" : "auto");
+        String current = prefs.getString("driver", "er16");
         for (String[] o : options) {
             RadioButton b = new RadioButton(this);
             b.setText(AppLanguage.text(o[1]));
@@ -2006,7 +1738,7 @@ public class Launcher extends Activity {
                     if (e.isDirectory()) continue;
                     String name = new File(e.getName()).getName(); // a package is one flat folder
                     if (name.isEmpty() || name.startsWith(".")) continue;
-                    if (eldenRingApp() && new File(tmp,name).exists()) throw new IOException("Duplicate driver entry");
+                    if (new File(tmp,name).exists()) throw new IOException("Duplicate driver entry");
                     try (OutputStream out = new FileOutputStream(new File(tmp, name))) {
                         byte[] buf = new byte[1 << 16];
                         for (int n; (n = zip.read(buf)) > 0;) {
@@ -2018,12 +1750,12 @@ public class Launcher extends Activity {
             }
             JSONObject meta = packageMeta(tmp);
             if (meta == null) throw new IOException("no meta.json in the package (not a driver package?)");
-            if (eldenRingApp()) checkedTurnip(tmp);
+            checkedTurnip(tmp);
             if (packageLibrary(tmp) == null) throw new IOException("the library named in meta.json is not in the package");
             String name = meta.optString("name", fallbackName).replaceAll("[^A-Za-z0-9._-]+", "_");
             if (name.isEmpty() || name.startsWith(".")) name = "driver";
             if (name.length() > 60) name = name.substring(0, 60);
-            if (eldenRingApp()) {
+            {
                 if (bundled && !name.equals(fallbackName)) throw new IOException("Unexpected bundled driver");
                 if (!bundled) {
                     String base="custom_"+name;
@@ -2107,8 +1839,7 @@ public class Launcher extends Activity {
             .setMessage(AppLanguage.text("Remove " + dir.getName() + "?"))
             .setPositiveButton("Remove", (dl, w) -> {
                 deleteTree(dir);
-                prefs.edit().putString("driver", eldenRingApp() ? "er16" : standaloneApp() ? "auto" :
-                    new File("/dev/kgsl-3d0").exists() ? "turnip" : "system").apply();
+                prefs.edit().putString("driver", "er16").apply();
                 buildDriverList();
                 status("Removed " + dir.getName());
             })
@@ -2119,7 +1850,7 @@ public class Launcher extends Activity {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(15000);
         c.setReadTimeout(60000);
-        String userAgent = eldenRingApp() ? "elden-ring-android" : spiderManApp() ? "spider-man-android" : "uncharted-android";
+        String userAgent = "elden-ring-android";
         c.setRequestProperty("User-Agent", userAgent);
         c.setRequestProperty("Accept", "application/vnd.github+json, */*");
         if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode() + " from " + new URL(url).getHost());
@@ -2173,8 +1904,7 @@ public class Launcher extends Activity {
     /** Where save backups go: shared storage survives the app (all files access). */
     private File backups() {
         return new File(Environment.getExternalStorageDirectory(),
-            eldenRingApp() ? "Documents/elden-ring-daedalus" :
-            spiderManApp() ? "Documents/spider-man-daedalus" : "Documents/uncharted-android");
+            "Documents/elden-ring-daedalus");
     }
 
     /** files/user (the PS4 user profile: saves, settings) copied to backups()/saves-<time>; the

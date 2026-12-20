@@ -1,11 +1,11 @@
-package dev.unchartedg2.game;
+package com.daedalus.eldenring;
 
 import java.io.*;
 import java.nio.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.regex.*;
-import static dev.unchartedg2.game.EldenFiles.check;
+import static com.daedalus.eldenring.EldenFiles.check;
 
 final class EldenPackage {
     final String id,label,version;

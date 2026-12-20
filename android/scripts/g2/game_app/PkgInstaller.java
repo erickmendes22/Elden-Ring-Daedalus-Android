@@ -1,4 +1,4 @@
-package dev.unchartedg2.game;
+package com.daedalus.eldenring;
 
 import android.app.*;
 import android.content.*;
@@ -22,7 +22,7 @@ final class PkgInstaller {
   boolean replacing=mode!=0;
   if(busy())return;
   dlc=mode==2;
-  if(replacing&&!new File(game(),"eboot.bin").isFile()&&!(ring()&&!dlc&&new File(game(),".er-incomplete").isFile())){state.set(false,text("Select the base game before installing an update.", "Selecione o jogo base antes da atualização."));return;}
+  if(replacing&&!new File(game(),"eboot.bin").isFile()&&!(!dlc&&new File(game(),".er-incomplete").isFile())){state.set(false,text("Select the base game before installing an update.", "Selecione o jogo base antes da atualização."));return;}
   update=replacing;
   activity.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),dlc?DLC:replacing?UPDATE:BASE);
  }
@@ -39,7 +39,7 @@ final class PkgInstaller {
      Intent choose=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
      activity.startActivityForResult(choose,DESTINATION);
-     state.set(false,ring()?text("Choose the parent folder for Elden Ring.","Escolha a pasta onde instalar Elden Ring."):text("Choose a parent folder for Uncharted The Nathan Drake Collection.", "Escolha uma pasta onde Uncharted The Nathan Drake Collection será criada."));
+     state.set(false,text("Choose the parent folder for Elden Ring.","Escolha a pasta onde instalar Elden Ring."));
     }
    }else{
     Uri dest=data.getData();try{activity.getContentResolver().takePersistableUriPermission(dest,data.getFlags()&(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION));}catch(SecurityException ignored){}
@@ -54,62 +54,11 @@ final class PkgInstaller {
    try{
 
     File pkg=local(source,false),dest=local(destination,true);
-    if(ring()) {
-     message=installRing(pkg,dest);
-    } else {
-    if(!update){
-     File parent=dest;
-     if(!parent.isDirectory())throw new IOException(text("The selected destination is not a folder.", "O destino selecionado não é uma pasta."));
-     dest=new File(parent,"Uncharted The Nathan Drake Collection").getCanonicalFile();
-     if(!dest.toPath().startsWith(parent.getCanonicalFile().toPath()))
-      throw new IOException("Invalid destination path.");
-    }
-    if(!update&&!dest.exists()&&!dest.mkdirs())throw new IOException(text("Could not create Uncharted The Nathan Drake Collection directory at: ", "Não foi possível criar a pasta Uncharted The Nathan Drake Collection em: ")+dest.getPath()+text(". External SD/USB storage may require SAF-native extraction.", ". Cartão SD/USB pode exigir extração compatível com SAF."));
-    if(!pkg.isFile()||!pkg.canRead())throw new IOException(text("Local PKG unavailable. Choose a file from device storage.", "PKG local indisponível. Escolha um arquivo no armazenamento do aparelho."));
-    if(!dest.isDirectory()||!dest.canWrite())throw new IOException(text("No write permission for the selected folder.", "Sem permissão de escrita na pasta escolhida."));
-    File[] entries=dest.listFiles();
-    if(entries==null)throw new IOException(text("Could not list the destination folder.", "Não foi possível listar a pasta de destino."));
-    if(!update&&entries.length!=0){
-     // Never extract a base package over previous files, including incomplete installs.
-     File parent=dest.getParentFile();String name=dest.getName();
-     File free=null;
-     for(int index=2;index<1000;index++){
-      File candidate=new File(parent,name+" ("+index+")");
-      if(!candidate.exists()){
-       if(!candidate.mkdir())throw new IOException(text("Could not create a fresh game folder: ","Não foi possível criar uma nova pasta do jogo: ")+candidate);
-       free=candidate.getCanonicalFile();break;
-      }
-     }
-     if(free==null)throw new IOException(text("No free installation folder name.", "Não há nome de pasta livre para instalação."));
-     dest=free;
-    }
-    if(!dest.isDirectory()||!dest.canWrite())throw new IOException(text("No write permission for the selected folder.", "Sem permissão de escrita na pasta escolhida."));
-    // Test real file creation AFTER deciding the destination; do not mistake the probe for game content.
-    File probe=new File(dest,".uncharted-pkg-write-test");
-    try(FileOutputStream stream=new FileOutputStream(probe)){stream.write(1);stream.getFD().sync();}
-    catch(IOException e){throw new IOException(text("Cannot create files in destination: ","Não é possível criar arquivos no destino: ")+dest.getPath(),e);}
-    finally{if(probe.exists()&&!probe.delete())throw new IOException("Cannot remove destination write test: "+probe.getPath());}
-    stateOnUi(true,text("Destination ready: ","Pasta de instalação pronta: ")+dest.getPath());
-    if(!update&&pkg.toPath().startsWith(dest.toPath()))throw new IOException(text("The PKG must be outside the destination folder.", "O PKG deve ficar fora da pasta de destino."));
-    try(DataInputStream in=new DataInputStream(new FileInputStream(pkg))){if(in.readInt()!=0x7f434e54)throw new IOException(text("File is not a PS4 PKG.", "Arquivo não é um PKG de PS4."));}
-    File helper=new File(activity.getApplicationInfo().nativeLibraryDir,"liborbis_pkg.so");
-    String info=execute(helper,dest,"info",pkg.getPath());
-    Matcher title=Pattern.compile("(?im)^\\s*Title ID:\\s*(CUSA[0-9]{5})\\s*$").matcher(info);
-    if(!title.find())throw new IOException(text("TITLE_ID missing from PKG header.", "TITLE_ID ausente no cabeçalho PKG."));String id=title.group(1).toUpperCase(java.util.Locale.US);
-    if(!java.util.Arrays.asList("CUSA02320","CUSA02343","CUSA02344","CUSA01399","CUSA02826").contains(id))throw new IOException("The PKG is not a supported Nathan Drake Collection title.");
-    if(update&&(!dest.equals(game().getCanonicalFile())||!id.equals(Launcher.sfoValue(dest.getPath(),"TITLE_ID"))))throw new IOException(text("The update does not match the selected game.", "A atualização não corresponde ao jogo selecionado."));
-    stateOnUi(true,text("Extracting PKG directly into the selected folder…", "Extraindo PKG diretamente na pasta escolhida…"));
-    if(update)execute(helper,dest,"extract",pkg.getPath(),"--output",dest.getPath(),"--force");
-    else execute(helper,dest,"extract",pkg.getPath(),"--output",dest.getPath());
-    if(!new File(dest,"eboot.bin").isFile()||!new File(dest,"u1data").isDirectory()||!id.equals(Launcher.sfoValue(dest.getPath(),"TITLE_ID")))throw new IOException(text("Extraction does not contain a complete Uncharted Collection dump. Check eboot.bin, u1data/ and sce_sys/param.sfo.", "Extração não contém um dump completo de Uncharted Collection. Confira eboot.bin, u1data/ e sce_sys/param.sfo."));
-    if(!activity.getSharedPreferences("launcher",0).edit().putString("game_dir",dest.getPath()).commit())throw new IOException(text("Content extracted, but the folder could not be selected.", "Conteúdo extraído, mas não foi possível selecionar a pasta."));
-    message=(update?text("Update", "Atualização"):text("Game", "Jogo"))+" "+id+text(" installed at ", " instalado em ")+dest.getPath();
-    }
+    message=installRing(pkg,dest);
    }catch(Exception e){message=text("Installation failed: ", "Falha na instalação: ")+e.getMessage();}
    running=false;stateOnUi(false,message);
-  },"uncharted-pkg-install").start();
+  },"elden-ring-pkg-install").start();
  }
- private boolean ring(){return "com.daedalus.eldenring".equals(activity.getPackageName());}
  private String installRing(File pkg,File dest)throws Exception{
   if(!pkg.isFile()||!pkg.canRead()||!dest.isDirectory()||!dest.canWrite())throw new IOException("PKG / "+dest);
   File helper=new File(activity.getApplicationInfo().nativeLibraryDir,"liborbis_pkg.so");
@@ -155,7 +104,7 @@ final class PkgInstaller {
     }
     if(line.length()>0){String value=line.toString();progress.set(value);synchronized(log){log.append(value).append('\n');}}
    }catch(IOException e){readFailure.set(e);}
-  },"uncharted-pkg-output");
+  },"elden-ring-pkg-output");
   drain.setDaemon(true);drain.start();
   long start=android.os.SystemClock.elapsedRealtime();
   boolean extracting=args.length>0&&"extract".equals(args[0]);

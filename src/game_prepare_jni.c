@@ -1,4 +1,4 @@
-/* g2-arm64: game_prepare for the Android app's launcher (dev.unchartedg2.game.Launcher), in a
+/* g2-arm64: game_prepare for the Android app's launcher (com.daedalus.eldenring.Launcher), in a
  * library of its own (libbbprepare.so): the launcher does not load the game's libraries. */
 #include <jni.h>
 #include <stddef.h>
@@ -6,7 +6,7 @@
 #include "game_prepare.h"
 
 /* null on success, otherwise the preparation error. */
-JNIEXPORT jstring JNICALL Java_dev_unchartedg2_game_Launcher_prepareGame(JNIEnv *env, jclass cls, jstring game,
+JNIEXPORT jstring JNICALL Java_com_daedalus_eldenring_Launcher_prepareGame(JNIEnv *env, jclass cls, jstring game,
                                                                         jstring exe, jstring out, jboolean include_web_api) {
     (void)cls;
     const char *g = (*env)->GetStringUTFChars(env, game, NULL);
@@ -21,7 +21,7 @@ JNIEXPORT jstring JNICALL Java_dev_unchartedg2_game_Launcher_prepareGame(JNIEnv 
 }
 
 /* static String sfoValue(String gameDir, String key): the value as text, null if missing. */
-JNIEXPORT jstring JNICALL Java_dev_unchartedg2_game_Launcher_sfoValue(JNIEnv *env, jclass cls, jstring game,
+JNIEXPORT jstring JNICALL Java_com_daedalus_eldenring_Launcher_sfoValue(JNIEnv *env, jclass cls, jstring game,
                                                                      jstring key) {
     (void)cls;
     const char *g = (*env)->GetStringUTFChars(env, game, NULL);
@@ -44,7 +44,7 @@ struct daedalus_kgsl_devinfo {
     size_t gmem_sizebytes;
 };
 struct daedalus_kgsl_property { unsigned int type; void *value; size_t sizebytes; };
-JNIEXPORT jlong JNICALL Java_dev_unchartedg2_game_Launcher_gpuChipId(JNIEnv *env, jclass cls) {
+JNIEXPORT jlong JNICALL Java_com_daedalus_eldenring_Launcher_gpuChipId(JNIEnv *env, jclass cls) {
     (void)env; (void)cls;
     int fd = open("/dev/kgsl-3d0", O_RDWR | O_CLOEXEC);
     if (fd < 0) return 0;

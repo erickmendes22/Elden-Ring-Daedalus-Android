@@ -104,11 +104,6 @@ public:
                      std::span<const vk::ShaderModule> modules, SerializationSupport& sdata,
                      bool preloading, const EldenModules& elden_modules);
     ~GraphicsPipeline();
-    bool HasPassVariant() const { return bool(coarse_pass); }
-    vk::Pipeline SceneHandle(u32 scene_size, bool use_pass) const {
-        if (use_pass && coarse_pass) return *coarse_pass;
-        return !scene_size && native_scene ? *native_scene : Handle();
-    }
 
     bool IsValid() const noexcept { return bool(pipeline); }
 
@@ -144,7 +139,6 @@ private:
     boost::container::small_vector<vk::DescriptorSetLayoutBinding, 32> BuildDescSetLayout(bool preloading);
 
 private:
-    vk::UniquePipeline native_scene, coarse_pass;
     GraphicsPipelineKey key;
     bool er211_tried{}, er211_optimized{};
     bool elden_gbuffer{};

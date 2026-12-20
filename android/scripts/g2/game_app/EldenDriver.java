@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-package dev.unchartedg2.game;
+package com.daedalus.eldenring;
 
 import java.io.File;
 import java.io.IOException;

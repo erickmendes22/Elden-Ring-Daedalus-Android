@@ -1,4 +1,4 @@
-package dev.unchartedg2.game;
+package com.daedalus.eldenring;
 import java.io.*;
 import java.nio.*;
 import java.nio.file.*;

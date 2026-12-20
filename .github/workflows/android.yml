@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 180
     env:
       WORK: ${{ github.workspace }}/.android-work
-      APP_ID: com.daedalus.uncharted
+      APP_ID: com.daedalus.eldenring
       ELDEN_RING: '1'
       CMAKE_BUILD_PARALLEL_LEVEL: '2'
     steps:
@@ -72,22 +72,13 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist
-          if [ "$ELDEN_RING" = 1 ]; then
-            apk="$WORK/apk/elden-ring-android.apk"
-            package=com.daedalus.eldenring
-            label='Elden Ring Daedalus'
-            version=$(cat android/ELDEN_RING_VERSION)
-            IFS=. read -r major minor patch <<< "$version"
-            code=$((111000 + 10000 * major + 100 * minor + patch))
-            artifact="Elden-Ring-Daedalus-$version"
-          else
-            apk="$WORK/apk/uncharted-android.apk"
-            package=com.daedalus.uncharted
-            label='Uncharted Daedalus'
-            version=0.2.5
-            code=100205
-            artifact="Uncharted-Daedalus-$version"
-          fi
+          apk="$WORK/apk/elden-ring-android.apk"
+          package=com.daedalus.eldenring
+          label='Elden Ring Daedalus'
+          version=$(cat android/ELDEN_RING_VERSION)
+          IFS=. read -r major minor patch <<< "$version"
+          code=$((111000 + 10000 * major + 100 * minor + patch))
+          artifact="Elden-Ring-Daedalus-$version"
           "$SDK/build-tools/35.0.1/apksigner" verify --verbose --print-certs "$apk" > dist/signature.txt
           "$SDK/build-tools/35.0.1/aapt2" dump badging "$apk" > dist/package.txt
           "$SDK/build-tools/35.0.1/aapt2" dump xmltree "$apk" --file AndroidManifest.xml > dist/manifest.txt
@@ -266,7 +257,7 @@ jobs:
           jar=$(find "$ANDROID_HOME/platforms" -name android.jar | sort -V | tail -1)
           test -f "$jar"
           javac -classpath "$jar" -d "$RUNNER_TEMP/er234" "$d"/{EldenGrass,EldenDriver,PatchRecipe}.java tests/TestElden234.java
-          java -cp "$RUNNER_TEMP/er234:$jar" dev.unchartedg2.game.TestElden234
+          java -cp "$RUNNER_TEMP/er234:$jar" com.daedalus.eldenring.TestElden234
           g++ -std=c++20 -O3 -Wall -Wextra -Werror -Igpu/shadps4 tests/test_er234_pending.cpp -o "$RUNNER_TEMP/er234-pending"
           "$RUNNER_TEMP/er234-pending"
       - name: Validate CPU7 worker affinity
@@ -530,8 +521,8 @@ jobs:
           python3 android/localization/generate.py
           git diff --exit-code -- gpu/shim/bbport_locale.h
           javac -d "$RUNNER_TEMP/preset-test" android/scripts/g2/game_app/UpscalePreset.java tests/TestUpscalePreset.java android/scripts/g2/game_app/GameLanguage.java tests/TestGameLanguage.java
-          java -cp "$RUNNER_TEMP/preset-test" dev.unchartedg2.game.TestUpscalePreset
-          java -cp "$RUNNER_TEMP/preset-test" dev.unchartedg2.game.TestGameLanguage
+          java -cp "$RUNNER_TEMP/preset-test" com.daedalus.eldenring.TestUpscalePreset
+          java -cp "$RUNNER_TEMP/preset-test" com.daedalus.eldenring.TestGameLanguage
           g++ -std=c++20 -Igpu/shim tests/test_android_touch_layout.cpp -o "$RUNNER_TEMP/touch-layout-test"
           "$RUNNER_TEMP/touch-layout-test"
           g++ -std=c++20 -D__ANDROID__ -Igpu/shim -Igpu/shadps4 tests/test_android_ui_settings.cpp gpu/shim/bbport_settings.cpp -o "$RUNNER_TEMP/ui-settings-test"

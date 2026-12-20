@@ -8,7 +8,6 @@
 #include <dlfcn.h>
 #endif
 #include "video_core/renderer_vulkan/elden_perf.h"
-#include "elden_output.h"
 #include <limits>
 #include <chrono>
 #include "video_core/renderer_vulkan/vk_scheduler.h"
@@ -427,15 +426,14 @@ bool Swapchain::SetSurfaceProperties() {
     }();
     // Android WSI scales the presented image to currentExtent. Keep width and
     // height (the resize checks) in window pixels, and pre-rotate only afterwards.
-    game_extent = vk::Extent2D{};
-    if (BbSettings::Get().elden_ring) {
-        const auto game = EldenOutput::Parse(std::getenv("BB_ELDEN_PRESENT_SIZE"));
-        game_stretch = BbSettings::Get().fullscreen.load();
-        const auto output = EldenOutput::Surface(game, {extent.width,extent.height}, game_stretch);
-        if (output.w && output.h) {
-            game_extent = vk::Extent2D{game.w,game.h};
+    const auto* present720 = std::getenv("BB_ELDEN_PRESENT_720");
+    if (BbSettings::Get().elden_ring && present720 && *present720 == '1' &&
+        capabilities.currentExtent.width != std::numeric_limits<u32>::max()) {
+        const u32 w = EldenPerf::PresentWidth720(extent.width, extent.height);
+        if (w && w >= capabilities.minImageExtent.width && w <= capabilities.maxImageExtent.width &&
+            capabilities.minImageExtent.height <= 720 && capabilities.maxImageExtent.height >= 720) {
             ui_extent = extent;
-            extent = vk::Extent2D{output.w,output.h};
+            extent = vk::Extent2D{w, 720};
         }
     }
     if (pre_rotate && (capabilities.supportedTransforms & capabilities.currentTransform)) {
@@ -469,13 +467,6 @@ bool Swapchain::SetSurfaceProperties() {
         }
     }
 #endif
-    if (ui_extent.width &&
-        (extent.width < capabilities.minImageExtent.width || extent.width > capabilities.maxImageExtent.width ||
-         extent.height < capabilities.minImageExtent.height || extent.height > capabilities.maxImageExtent.height)) {
-        extent = ui_extent;
-        if (quarter_turns & 1) std::swap(extent.width, extent.height);
-        ui_extent = vk::Extent2D{};
-    }
     if (!(capabilities.supportedTransforms & transform)) {
         transform = capabilities.currentTransform;
     }

@@ -1871,7 +1871,7 @@ void TemporalUpscaler::RunScaled() {
     } else {
         if(camera_motion.VelocityMode()) {
             static unsigned reports=0;
-            if(reports<2){++reports;std::printf("Upscaler: Uncharted temporal dispatch %ux%u -> %ux%u, history %s\n",w,h,ow,oh,reset?"reset":"retained");}
+            if(reports<2){++reports;std::printf("Upscaler: temporal dispatch %ux%u -> %ux%u, history %s\n",w,h,ow,oh,reset?"reset":"retained");}
         }
         ok = true;
         reset = false;

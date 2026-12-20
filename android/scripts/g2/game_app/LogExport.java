@@ -1,4 +1,4 @@
-package dev.unchartedg2.game;
+package com.daedalus.eldenring;
 import android.app.Activity;
 import android.content.Intent;
 import android.widget.Toast;
@@ -8,18 +8,12 @@ import java.util.*;
 final class LogExport {
  private static final int REQUEST_LOG=5100, REQUEST_CAPTURE=5101;
  static String gameLogName(Activity a){return appName(a).toLowerCase(Locale.ROOT)+".log";}
- private static String appName(Activity a){
-  switch (a.getPackageName()) {
-   case "com.daedalus.spiderman": return "Spider-Man-Daedalus";
-   case "com.daedalus.eldenring": return "Elden-Ring-Daedalus";
-   default: return "Uncharted-Daedalus";
-  }
- }
+ private static String appName(Activity a){return "Elden-Ring-Daedalus";}
  private static File logDirectory(Activity activity) {
   File external = activity.getExternalFilesDir(null);
   return external != null ? external : activity.getFilesDir();
  }
- static File source(Activity a){File root=logDirectory(a);File f=new File(root,gameLogName(a));if(f.isFile())return f;f=new File(root,"uncharted-daedalus.log");if(f.isFile())return f;f=new File(root,"uncharted.log");return f.isFile()?f:new File(root,"bb-probe.log");}
+ static File source(Activity a){File root=logDirectory(a);File f=new File(root,gameLogName(a));return f.isFile()?f:new File(root,"bb-probe.log");}
  static void start(Activity activity) {
   String installed = "";
   try {

@@ -2812,15 +2812,6 @@
     "pl": "Nie można zapisać ustawień HUD wydajności.",
     "pt": "Não foi possível salvar as configurações do HUD."
   },
-  "Choose a parent folder for Uncharted The Nathan Drake Collection.": {
-    "pt": "Escolha uma pasta onde Uncharted The Nathan Drake Collection será criada."
-  },
-  "Could not create Uncharted The Nathan Drake Collection directory at: ": {
-    "pt": "Não foi possível criar a pasta Uncharted The Nathan Drake Collection em: "
-  },
-  "Extraction does not contain a complete Uncharted Collection dump. Check eboot.bin, u1data/ and sce_sys/param.sfo.": {
-    "pt": "Extração não contém um dump completo de Uncharted Collection. Confira eboot.bin, u1data/ e sce_sys/param.sfo."
-  },
   "CHOOSE YOUR ADVENTURE": {
     "es": "Juego",
     "fr": "Jeu",
@@ -3058,19 +3049,6 @@
     "tr": "Oyna",
     "pl": "Graj",
     "pt": "Jogar"
-  },
-  "Export Uncharted log...": {
-    "es": "Exportar último registro",
-    "fr": "Exporter le dernier journal",
-    "de": "Letztes Protokoll exportieren",
-    "it": "Esporta ultimo log",
-    "ru": "Экспорт последнего журнала",
-    "ja": "最新ログをエクスポート",
-    "ko": "최근 로그 내보내기",
-    "zh": "导出最新日志",
-    "tr": "Son günlüğü dışa aktar",
-    "pl": "Eksportuj ostatni dziennik",
-    "pt": "Exportar último log"
   },
   "Close": {
     "es": "Listo",
@@ -5150,5 +5128,8 @@
     "zh": "ZeroFG 不可用。仅显示真实帧。",
     "tr": "ZeroFG kullanılamıyor. Yalnızca gerçek kareler.",
     "pl": "ZeroFG niedostępne. Tylko rzeczywiste klatki."
+  },
+  "Export Elden Ring log...": {
+    "pt": "Exportar log de Elden Ring..."
   }
 }

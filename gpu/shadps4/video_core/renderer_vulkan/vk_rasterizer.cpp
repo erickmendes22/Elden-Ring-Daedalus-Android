@@ -2439,32 +2439,6 @@ bool Rasterizer::TryElideEldenDepthTestDraw(const GraphicsPipeline* pipeline) {
     return enabled;
 }
 
-vk::Pipeline Rasterizer::SelectSceneHandle(const GraphicsPipeline* pipeline) {
-    bool eligible = false;
-    if (pipeline->HasPassVariant() && !FrameCapture::Active() && !g_gpu_checkpoints) {
-        const auto& ds = scheduler.GetDynamicState();
-        const auto& regs = Regs();
-        if (pipeline->GetGraphicsKey().num_color_attachments == 0) {
-            if (db_desc.first && ds.depth_test_enabled && ds.depth_write_enabled) {
-                const auto& info = texture_cache.GetImage(db_desc.first).info;
-                eligible = info.size.width == 4096 && info.size.height == 4096 &&
-                           info.pixel_format == vk::Format::eD16Unorm;
-            }
-        } else if (db_desc.first) {
-            eligible = ds.depth_test_enabled && !ds.depth_write_enabled &&
-                       (regs.num_indices > 6 || regs.num_instances.NumInstances() > 1);
-        } else if (cb_descs[0].first && !ds.depth_test_enabled &&
-                   pipeline->GetGraphicsKey().z_format == AmdGpu::DepthBuffer::ZFormat::Invalid) {
-            const auto& size = texture_cache.GetImage(cb_descs[0].first).info.size;
-            eligible = size.width == 1024 && size.height == 576;
-        }
-    }
-    if (auto* profiler = GpuProfiler::Get(); profiler && profiler->Records(&scheduler))
-        profiler->ClassifyDraw(eligible);
-    const bool use_pass = eligible && EldenCandidate::gpu_trial.load(std::memory_order_relaxed);
-    return pipeline->SceneHandle(push_data.scene_size, use_pass);
-}
-
 void Rasterizer::CountEldenDrawWork(const GraphicsPipeline* pipeline) {
     if (!BbStats::Enabled() || !BbSettings::Get().elden_ring) return;
     unsigned group = 3; // other color
@@ -2616,15 +2590,10 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
         upscaler->BeforeDisplay(display_ps?display_ps->pgm_hash:0,temporal_source);
         scene_started = false;
         camera_motion->OnDisplayPass(cb_descs[0].first);
-        const auto previous_size = scene_targets->Size();
         if (upscaler->OnFrameStart()) {
-            begin_memo.valid = false;
             object_motion->InvalidateHistory();
             camera_motion->InvalidateHistory();
         }
-        if (previous_size.width != scene_targets->Size().width ||
-            previous_size.height != scene_targets->Size().height)
-            begin_memo.valid = false;
         camera_motion->SetJitter(upscaler->Jitter());
         object_motion->OnFrameStart();
         NoteFrameStart();
@@ -3130,7 +3099,7 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
     const bool no_draw = no_draw_ps && draw_ps && u32(draw_ps->pgm_hash) == no_draw_ps;
     const u32 masked_views = no_fragments ?
         static_cast<u32>(scheduler.GetDynamicState().viewports.size()) : 0u;
-    const vk::Pipeline handle = SelectSceneHandle(pipeline);
+    const vk::Pipeline handle = pipeline->Handle();
     const bool bind_graphics = ShouldBindEldenGraphics(handle);
     scheduler.RecordGuest([=](vk::CommandBuffer cmdbuf) {
         if (checkpoint) {
@@ -3336,7 +3305,7 @@ void Rasterizer::DrawIndirectRecord(const GraphicsPipeline* pipeline, bool is_in
                                     atlas ? depth->guest_size : 0, 0, 0, extent, ops,
                                     atlas && Trail::collecting_inputs ? &Trail::inputs : nullptr);
     }
-    const vk::Pipeline handle = SelectSceneHandle(pipeline);
+    const vk::Pipeline handle = pipeline->Handle();
     const bool bind_graphics = ShouldBindEldenGraphics(handle);
     scheduler.RecordGuest([=](vk::CommandBuffer cmdbuf) {
         if (checkpoint) {

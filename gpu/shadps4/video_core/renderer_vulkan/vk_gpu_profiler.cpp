@@ -22,7 +22,6 @@ void GpuProfiler::Init(const Instance& instance, Scheduler& scheduler) {
 GpuProfiler::GpuProfiler(const Instance& instance, Scheduler& scheduler_, u32 stride)
     : device{instance.GetDevice()}, scheduler{scheduler_}, sample_stride{stride},
       sample_active{stride == 1} {
-    ts_trial = instance.EldenPassRates() != 0;
     const vk::QueryPoolCreateInfo info = {
         .queryType = vk::QueryType::eTimestamp,
         .queryCount = NumSlices * SliceQueries,
@@ -42,7 +41,6 @@ void GpuProfiler::WriteTimestamp(u64 key) {
     const auto previous = current;
     current = key;
     if (control_recording && started && key != IdleKey && previous != IdleKey) return;
-    classes = 0;
     started = true;
     // Outside render passes: radv_CmdWriteTimestamp2 crashed inside some. Marks sit where a
     // pass, dispatch or submission ends anyway.
@@ -52,18 +50,6 @@ void GpuProfiler::WriteTimestamp(u64 key) {
     // recording thread both mark segments: queries taken in call order came out of order, and
     // those intervals were dropped (about half of the GPU's time went uncounted).
     scheduler.Record([this, key](vk::CommandBuffer cmdbuf) { Stamp(cmdbuf, key); });
-}
-
-// No additional timestamps, render breaks or waits. Classify in command order.
-void GpuProfiler::ClassifyDraw(bool eligible) {
-    if (!ts_trial || control_recording) return;
-    const unsigned bit = eligible ? 1 : 2;
-    if (classes & bit) return;
-    classes |= bit;
-    scheduler.Record([this, bit](vk::CommandBuffer) {
-        if (!pending[slice] && used[slice] && !is_control[slice])
-            draw_types[slice][used[slice] - 1] |= bit;
-    });
 }
 
 void GpuProfiler::Stamp(vk::CommandBuffer cmdbuf, u64 key) {
@@ -77,7 +63,6 @@ void GpuProfiler::Stamp(vk::CommandBuffer cmdbuf, u64 key) {
     if (is_control[slice] && !keys[slice].empty() &&
         key != IdleKey && keys[slice].back() != IdleKey) return;
     const u32 query = slice * SliceQueries + used[slice]++;
-    draw_types[slice][used[slice]-1] = 0;
     keys[slice].push_back(key);
     cmdbuf.writeTimestamp2(vk::PipelineStageFlagBits2::eAllCommands, *pool, query);
 }
@@ -87,12 +72,9 @@ void GpuProfiler::BeginFrame() {
     const bool was_active = sample_active.load(std::memory_order_relaxed);
     const auto frame = frame_index++;
     static const bool light = EldenCandidate::Standalone("BB_ELDEN_LIGHT_PROFILE");
-    auto choice = sample_stride == 16
+    const auto choice = sample_stride == 16
         ? EldenPair::Profile(frame, EldenPair::Enabled(), light)
         : EldenPair::Choice{0,true,false,true};
-    // Detailed intervals are outside the control pair. Alternate their arms too.
-    if (ts_trial && choice.sample && !choice.control)
-        choice.optimized = (frame / (sample_stride == 1 ? 1 : light ? 64 : 16)) % 2 != 0;
     const bool next_active = choice.sample;
     const auto work = frame_work;
     frame_work = {};
@@ -111,11 +93,10 @@ void GpuProfiler::BeginFrame() {
             }
         });
     }
-    classes = 0;
     control_recording = choice.control;
     // Compare only the new GPU path. Keep the 0.2.16 optimizations in both arms.
     EldenCandidate::gpu_trial.store(choice.optimized, std::memory_order_relaxed);
-    EldenPair::candidate.store(ts_trial || EldenCandidate::Enabled() || choice.optimized, std::memory_order_relaxed);
+    EldenPair::candidate.store(EldenCandidate::Enabled() || choice.optimized, std::memory_order_relaxed);
     started = false;
     if (sample_stride != 1) current = 0;
     sample_active.store(next_active, std::memory_order_relaxed);
@@ -189,16 +170,10 @@ bool GpuProfiler::Collect(u32 which) {
                    gap, loads[which]}, true);
         return true;
     }
-    const unsigned arm = tags[which].optimized ? 1 : 0;
-    ++detail_count[arm];
     detail_marks += count;
     std::vector<Gap> gaps;
     for (u32 i = 0; i + 1 < count; ++i) {
         const double ms = double(stamps[i + 1] - stamps[i]) * period_ns / 1e6;
-        if (keys[which][i] != IdleKey) {
-            if (draw_types[which][i] == 1) alpha_ms[arm] += ms;
-            if (draw_types[which][i] == 3) mixed_ms[arm] += ms;
-        }
         auto& total = totals[keys[which][i]];
         total.ms += ms;
         ++total.segments;
@@ -239,14 +214,6 @@ void GpuProfiler::Print() {
     double sum = 0;
     for (const auto& [key, total] : sorted) {
         sum += total.ms;
-    }
-    if (ts_trial) for (unsigned arm : {0u, 1u}) {
-        if (!detail_count[arm]) continue;
-        std::printf("ER VRS eligible arm %u samples %u pure %.4f mixed %.4f ms/interval\n",
-                    arm, detail_count[arm], alpha_ms[arm]/detail_count[arm],
-                    mixed_ms[arm]/detail_count[arm]);
-        detail_count[arm] = 0;
-        alpha_ms[arm] = mixed_ms[arm] = 0;
     }
     pairs.Report("draw_active_est");
     if (controls) {

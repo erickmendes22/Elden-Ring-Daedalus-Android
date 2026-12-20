@@ -196,7 +196,7 @@ void Menu() {
     ImGui::SetNextWindowSize(ImVec2(width, height), ImGuiCond_Always);
     bool keep_open = true;
     const char* title = s.elden_ring ? "ELDEN RING | Daedalus" :
-                        s.spider_man ? "SPIDER-MAN | Daedalus" : "UNCHARTED | Daedalus";
+                        s.spider_man ? "SPIDER-MAN | Daedalus" : "ELDEN RING | Daedalus";
     if (!ImGui::Begin(title, &keep_open,
                       ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize)) {
         ImGui::End(); return;
@@ -440,7 +440,7 @@ void FpsCounter() {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,padding);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,6*base_scale);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize,0);
-    ImGui::Begin("##uncharted-hud",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoInputs|ImGuiWindowFlags_NoNav|ImGuiWindowFlags_NoFocusOnAppearing);
+    ImGui::Begin("##elden-ring-hud",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoInputs|ImGuiWindowFlags_NoNav|ImGuiWindowFlags_NoFocusOnAppearing);
     ImGui::PushFont(nullptr,layout.font);
     BbHudText::Draw(lines);
 

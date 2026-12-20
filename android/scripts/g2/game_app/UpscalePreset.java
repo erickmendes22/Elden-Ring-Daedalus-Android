@@ -1,4 +1,4 @@
-package dev.unchartedg2.game;
+package com.daedalus.eldenring;
 /** Applied at startup; known safe resolution recipes shared by all three games. */
 final class UpscalePreset {
     static final String OUTPUT="1280x720";
