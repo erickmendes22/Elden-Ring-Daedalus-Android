@@ -115,11 +115,11 @@ if [ "$ELDEN_RING" = 1 ]; then
             cp "$scratch/driver/turnip-v41/dist/Turnip_V41_Elden_Ring_ER16-profile.zip" "$ER16/driver.zip"
         ) 3>&2 > "$WORK/er16.log" 2>&1
     fi
-    ER18="$WORK/er18-$ER16_REV-$(sha256sum "$ROOT/android/er18/apply.py" | cut -c1-16)"
-    if [ ! -s "$ER18/driver.zip" ] || [ ! -s "$ER18/docs/license.rst" ]; then
-        echo "== Elden Ring Turnip V41 ER18"
+    ER17="$WORK/er17-$ER16_REV-$(sha256sum "$ROOT/android/er17/apply.py" | cut -c1-16)"
+    if [ ! -s "$ER17/driver.zip" ] || [ ! -s "$ER17/docs/license.rst" ]; then
+        echo "== Elden Ring Turnip V41 ER17"
         (
-            trap 'tail -60 "$WORK/er18.log" >&3' ERR
+            trap 'tail -60 "$WORK/er17.log" >&3' ERR
             scratch=$(mktemp -d)
             trap 'rm -rf "$scratch"' EXIT
             fetch_rev "$scratch/driver" https://github.com/erickmendes22/WinlatorComponents.git "$ER16_REV"
@@ -127,14 +127,14 @@ if [ "$ELDEN_RING" = 1 ]; then
             python3 -m venv "$scratch/venv"
             export PATH="$scratch/venv/bin:$PATH"
             python3 -m pip install $MESA_PIP pyelftools
-            python3 "$ROOT/android/er18/apply.py" "$scratch/driver/turnip-v41"
+            python3 "$ROOT/android/er17/apply.py" "$scratch/driver/turnip-v41"
             g++ -std=c++20 -O2 -DER17_TILES -I"$ROOT/gpu/shim" -I"$scratch/driver/turnip-v41" "$ROOT/tests/test_er17.cpp" -o "$scratch/test17"
             "$scratch/test17"
             bash "$scratch/driver/turnip-v41/build.sh" "$scratch/recipe" --profile
-            mkdir -p "$ER18/docs"
-            cp "$scratch/recipe/turnip_workdir/mesa/docs/license.rst" "$ER18/docs/"
-            cp "$scratch/driver/turnip-v41/dist/Turnip_V41_Elden_Ring_ER18_A7XX.zip" "$ER18/driver.zip"
-        ) 3>&2 > "$WORK/er18.log" 2>&1
+            mkdir -p "$ER17/docs"
+            cp "$scratch/recipe/turnip_workdir/mesa/docs/license.rst" "$ER17/docs/"
+            cp "$scratch/driver/turnip-v41/dist/Turnip_V41_Elden_Ring_ER17_A7XX.zip" "$ER17/driver.zip"
+        ) 3>&2 > "$WORK/er17.log" 2>&1
     fi
 elif todo turnip; then
     echo "== Turnip"
@@ -194,8 +194,8 @@ if [ "$ELDEN_RING" = 1 ]; then
     TURNIP_LIB=
     MESA_SOURCE=$ER16
     mkdir -p "$ASSETS/drivers"
-    unzip -tq "$ER18/driver.zip"
-    cp "$ER18/driver.zip" "$ASSETS/drivers/Turnip_V41_Elden_Ring_ER18_A7XX.zip"
+    unzip -tq "$ER17/driver.zip"
+    cp "$ER17/driver.zip" "$ASSETS/drivers/Turnip_V41_Elden_Ring_ER17_A7XX.zip"
     unzip -tq "$ER16/driver.zip"
     cp "$ER16/driver.zip" "$ASSETS/drivers/Turnip_V41_Elden_Ring_ER16_Profile_G8.zip"
 else

@@ -122,8 +122,6 @@ public:
         }();
         const bool long_end = park && reason == ReasonSubmissionEnd && PendingPackets() >= 128;
         if (long_end) park_at.store(head, std::memory_order_release);
-        if (reason == ReasonSubmissionEnd)
-            submission_end.store(packets, std::memory_order_release);
         drain_requested.store(true, std::memory_order_seq_cst);
         ++drains;
         const u32 slot = reason < NumReasons ? reason : ReasonRasterizer;
@@ -165,8 +163,6 @@ public:
                 std::this_thread::yield();
             }
         }
-        if (reason == ReasonSubmissionEnd)
-            submission_end.store(0, std::memory_order_release);
         drain_requested.store(false, std::memory_order_relaxed);
         const u64 waited = bb_rdtsc() - start;
         drain_cycles += waited;
@@ -195,13 +191,6 @@ public:
     }
     [[nodiscard]] bool Reached(u64 position) const noexcept {
         return consumed.load(std::memory_order_acquire) >= position;
-    }
-
-    // Consumer-only. Exclude the packet currently being recorded.
-    u64 RemainingAtEnd() const noexcept {
-        const u64 end=submission_end.load(std::memory_order_acquire);
-        const u64 current=packets_run.load(std::memory_order_relaxed)+1;
-        return end>current ? end-current : 0;
     }
 
     bool ProducerDraining() const noexcept {
@@ -320,15 +309,8 @@ private:
             }
             at += header->size;
             packets_run.store(++completed, std::memory_order_release);
-            // Only one producer. A blocking drain targets its current head,
-            // at least as far as this acquired publication. Intermediate
-            // completions still publish all bytes to ring-space waiters.
-            if (at < available) {
-                consumed.store(at, std::memory_order_release);
-            } else {
-                consumed.store(at, std::memory_order_seq_cst);
-                WakeDrain();
-            }
+            consumed.store(at, std::memory_order_seq_cst);
+            WakeDrain();
         }
     }
 
@@ -362,7 +344,6 @@ private:
     // Stage A writes this line, stage B waits on it.
     alignas(64) std::atomic<u64> published{0};
     std::atomic<bool> drain_requested{false};
-    std::atomic<u64> submission_end{0};
     // Stage B writes this line, stage A waits on it.
     alignas(64) std::atomic<u64> consumed{0};
     std::atomic<bool> held_work{false};

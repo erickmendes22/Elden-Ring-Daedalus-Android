@@ -28,33 +28,19 @@ struct PackedPush {
         using Type = vk::DescriptorType;
         using Image = vk::DescriptorImageInfo;
         auto* out = sets[active ^ 1].data();
-        // Walk like-typed runs separately. A slot always comes from the
-        // actual descriptor pointer. No contiguity or lifetime assumption.
-        unsigned i = 0;
-        while (i < src.used) {
+        for (unsigned i = 0; i < src.used; ++i) {
+            auto* slot = out + i * Stride;
             if (src.types[i] == Type::eStorageBuffer) {
-                do {
-                    std::memcpy(out+i*Stride,src.info[i],Stride);
-                    ++i;
-                } while (i<src.used && src.types[i]==Type::eStorageBuffer);
-            } else if (src.types[i] == Type::eSampler) {
-                do {
-                    const auto& im = *static_cast<const Image*>(src.info[i]);
-                    auto* slot = out+i*Stride;
-                    std::memset(slot,0,Stride);
-                    std::memcpy(slot+offsetof(Image,sampler), &im.sampler,sizeof(im.sampler));
-                    ++i;
-                } while (i<src.used && src.types[i]==Type::eSampler);
+                std::memcpy(slot, src.info[i], Stride);
             } else {
-                do {
-                    const auto& im = *static_cast<const Image*>(src.info[i]);
-                    auto* slot = out+i*Stride;
-                    std::memset(slot,0,Stride);
-                    std::memcpy(slot+offsetof(Image,imageView), &im.imageView,sizeof(im.imageView));
-                    std::memcpy(slot+offsetof(Image,imageLayout), &im.imageLayout,sizeof(im.imageLayout));
-                    ++i;
-                } while (i<src.used && src.types[i]!=Type::eSampler &&
-                         src.types[i]!=Type::eStorageBuffer);
+                const auto& im = *static_cast<const Image*>(src.info[i]);
+                std::memset(slot, 0, Stride);
+                if (src.types[i] == Type::eSampler) {
+                    std::memcpy(slot + offsetof(Image, sampler), &im.sampler, sizeof(im.sampler));
+                } else {
+                    std::memcpy(slot + offsetof(Image, imageView), &im.imageView, sizeof(im.imageView));
+                    std::memcpy(slot + offsetof(Image, imageLayout), &im.imageLayout, sizeof(im.imageLayout));
+                }
             }
         }
         const bool same = count == src.used && layout == next &&

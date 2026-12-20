@@ -1747,8 +1747,6 @@ public class Launcher extends Activity {
             else env[i]+="-BB_RENDER_RES\n-BB_OUTPUT_RES\n";
             if(upscale>0 && made==null)env[i]+="BB_UPSCALER=none\n";
             if (elden) {
-                env[i] += preset != null && width == 960 && height == 540
-                        ? "BB_ELDEN_CADENCE540=1\n" : "BB_ELDEN_CADENCE540=0\n";
                 env[i] += preset != null && width == 1280 && height == 720
                         ? "BB_ELDEN_PRESENT_720=1\n" : "-BB_ELDEN_PRESENT_720\n";
                 boolean profile = prefs.getBoolean("er_timing239",false) ||
@@ -1795,9 +1793,9 @@ public class Launcher extends Activity {
                 if (selection.startsWith("pkg:custom_") && selection.substring(4).matches("[A-Za-z0-9_.-]+")) {
                     pkg = new File(driversDir(),selection.substring(4));
                 } else {
-                    boolean a7 = useER18() && !selection.equals("er16-force");
-                    String bundled = a7 ? "Turnip_V41_Elden_Ring_ER18_A7XX" : ER16;
-                    String version = a7 ? "ER18" : "ER16-profile";
+                    boolean a7 = useER17() && !selection.equals("er16-force");
+                    String bundled = a7 ? "Turnip_V41_Elden_Ring_ER17_A7XX" : ER16;
+                    String version = a7 ? "ER17" : "ER16-profile";
                     pkg = new File(driversDir(),bundled);
                     JSONObject meta = packageMeta(pkg);
                     if (meta == null || !version.equals(meta.optString("packageVersion")) ||
@@ -1875,7 +1873,7 @@ public class Launcher extends Activity {
     }
 
     /** "turnip" (the bundled Turnip), "system", or "pkg:<folder>" (an installed package). */
-    private boolean useER18() {
+    private boolean useER17() {
         long family = (gpuChip >>> 24) & 255;
         if (family == 0x43 || family == 7) return true;
         if (family != 0) return false;
@@ -1941,8 +1939,8 @@ public class Launcher extends Activity {
             automatic = "Turnip Gen8 V37 (Adreno 8xx)";
         else if (turnip && kgsl) automatic = AppLanguage.text("Bundled Turnip") + " (Adreno)";
         if (eldenRingApp()) {
-            options.add(new String[]{"er16",useER18() ? "TURNIP ER18 · Adreno 7xx" : "TURNIP ER16"});
-            if (useER18()) options.add(new String[]{"er16-force","TURNIP ER16"});
+            options.add(new String[]{"er16",useER17() ? "TURNIP ER17 · Adreno 7xx" : "TURNIP ER16"});
+            if (useER17()) options.add(new String[]{"er16-force","TURNIP ER16"});
         } else {
         options.add(new String[] {"auto", AppLanguage.text("Automatic") + ": " + automatic});
         if (turnip) options.add(new String[] {"turnip", AppLanguage.text("Bundled Turnip")+" · Mesa 26.2.5 · Adreno"+(kgsl?"":" · "+AppLanguage.text("Adreno GPU not detected"))});

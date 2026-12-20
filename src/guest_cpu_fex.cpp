@@ -15,8 +15,6 @@
 extern "C" {
 void runtime_report(void);
 int runtime_mutex_register_args(const void*);
-struct GuestMutex;
-int runtime_mutex_unary(const void*);
 int runtime_sema_register_args(const void*);
 int runtime_clock_register_args(const void*);
 int runtime_kernel_constant(const void*, uint32_t*);
@@ -302,17 +300,6 @@ public:
     const uint32_t saved_id = t.hle_id;
     const bool saved_replaced = t.hle_replaced;
     t.hle_frame = frame; t.hle_id = static_cast<uint32_t>(id); t.hle_replaced = false;
-    // Only known one-argument int32 mutex imports. Keep the normal HLE
-    // frame for diagnostics and replacement. No stack or SIMD arguments.
-    if (f->unary) {
-      using Unary = int32_t (*)(GuestMutex**);
-      const auto call = reinterpret_cast<Unary>(const_cast<void*>(f->fn));
-      const auto result = static_cast<uint32_t>(call(reinterpret_cast<GuestMutex**>(st.gregs[REG_RDI])));
-      const bool replaced = t.hle_replaced;
-      t.hle_frame = saved_frame; t.hle_id = saved_id; t.hle_replaced = saved_replaced;
-      if (!replaced) st.gregs[REG_RAX] = result;
-      return st.gregs[REG_RAX];
-    }
     if (direct_layout && f->abi != GUEST_ABI_MS) {
       if (f->register_args)
         bb_call_sysv_regs(f->fn, &st.gregs[0], &st.xmm.sse.data[0], out);
@@ -611,8 +598,7 @@ uintptr_t guest_host_function(const void* fn, const char* name, GuestAbi abi) {
   if (!fn) return 0;
   const auto* f = g_functions.Register(fn, name, abi, [fn,abi](uint32_t id) { return AllocateVeneer(id,fn,abi); },
       abi == GUEST_ABI_SYSV && (runtime_mutex_register_args(fn) || runtime_sema_register_args(fn) ||
-                                 runtime_clock_register_args(fn)),
-      abi == GUEST_ABI_SYSV && runtime_mutex_unary(fn));
+                                 runtime_clock_register_args(fn)));
   if (!f) Fatal("host function registry full or allocation failed");
   return f->veneer;
 }

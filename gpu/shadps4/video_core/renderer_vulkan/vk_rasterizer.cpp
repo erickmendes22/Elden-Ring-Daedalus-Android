@@ -1425,12 +1425,7 @@ void Rasterizer::PostDraw(const Pipeline* pipeline, const PreparedDraw* used_pre
         out += sizeof(AmdGpu::Regs);
     }
     dirty.Clear();
-    static const bool publish014=EldenCandidate::Standalone("BB_ELDEN_CLOSED014");
-    const bool publish_geometry = publish014 && BbSettings::Get().elden_ring &&
-        packet.kind == PacketKind::Draw &&
-        static_cast<const GraphicsPipeline*>(packet.pipeline)->IsEldenGbuffer();
     draw_pipe->Commit(static_cast<u32>(out - start));
-    if (publish_geometry) closed014.Published();
     if (BbStats::Enabled()) {
         g_stage_a_copies.packets += static_cast<u64>(out - start);
         g_stage_a_copies.regs += num_blocks * AmdGpu::RegDirty::BlockWords * sizeof(u32);
@@ -1596,17 +1591,16 @@ void Rasterizer::RunDrawPacket(void* context, const u8* data, u32 size) {
     const auto* blocks = reinterpret_cast<const u16*>(in);
     in += AlignPacket(packet.num_blocks * sizeof(u16));
     auto& regs = self.pipe_regs;
-    bool state_dirty = self.draw_state_memo.dirty || packet.regs_reset;
+    self.draw_state_memo.dirty |= packet.regs_reset;
     if (packet.regs_reset) {
         regs.SetDefaults();
     }
     for (u32 i = 0; i < packet.num_blocks; ++i) {
-        state_dirty |= DrawStateMemo::inputs[blocks[i]];
+        self.draw_state_memo.dirty |= DrawStateMemo::inputs[blocks[i]];
         std::memcpy(regs.reg_array.data() + blocks[i] * AmdGpu::RegDirty::BlockWords, in,
                     AmdGpu::RegDirty::BlockWords * sizeof(u32));
         in += AmdGpu::RegDirty::BlockWords * sizeof(u32);
     }
-    self.draw_state_memo.dirty = state_dirty;
     ASSERT(packet.num_stages <= Shader::Info::MaxUdSnapshots);
     Shader::Info::ud_snapshot_thread.SetCurrent();
     for (u32 i = 0; i < packet.num_stages; ++i) {
@@ -1733,42 +1727,18 @@ void Rasterizer::RunDrawPacket(void* context, const u8* data, u32 size) {
         const auto* forced = std::getenv("BB_MIDFRAME_FLUSH");
         return (!env || *env != '0') && (!forced || !std::atoi(forced));
     }();
-    static const bool paced_delivery = Er210::Enabled("BB_ER014_DELIVERY");
-    static const bool adaptive014=EldenCandidate::Standalone("BB_ELDEN_CLOSED014");
-    const bool had_submission=self.elden_submitted;
-    static const bool cadence540 = paced_delivery &&
-        EldenCandidate::Standalone("BB_ELDEN_CADENCE540");
+    // One extra feed, only on a naturally closed scope and an empty GPU queue.
+    // Never split another rendering pass or bypass the normal submission path.
     static const bool refeed = [] {
         const auto* env = std::getenv("BB_ELDEN_SECOND_CLOSED_FEED");
         return !env || *env != '0';
     }();
     if (feed && BbSettings::Get().elden_ring && self.elden_submitted &&
-        self.elden_advance && (paced_delivery || (refeed && !self.elden_refed))) {
+        self.elden_advance && refeed && !self.elden_refed) {
         if (packet.kind == PacketKind::Draw &&
             static_cast<const GraphicsPipeline*>(packet.pipeline)->IsEldenGbuffer())
             ++self.elden_geometry;
-        if (paced_delivery) {
-            auto& plan = self.geometry_delivery;
-            auto& hint = self.cadence;
-            const auto g = self.elden_geometry;
-            const auto first = self.elden_first_feed;
-            const bool closed = !self.scheduler.IsRendering() &&
-                                self.draw_pipe->RemainingAtEnd() >= (cadence540 ? 128u : 384u);
-            const bool probe = cadence540 ? hint.Probe(plan,g,first,closed) :
-                                            plan.Probe(g,first,closed);
-            if (probe && !self.attachment_feedback_loop && !self.skin_batch &&
-                !self.fault_process_pending && !self.scheduler.versions.count &&
-                !self.runtime.HasImageBarriers() && !FrameCapture::Active()) {
-                const auto pending = self.PendingSubmissions();
-                const auto at = cadence540 ? EldenCpu::Cadence::Now() : 0;
-                if (!(cadence540 ? hint.Commit(plan,g,pending,at) : plan.Commit(g,pending)))
-                    return;
-                self.scheduler.Flush();
-                if (cadence540) hint.cost += EldenCpu::Cadence::Now()-at;
-                if (BbStats::Enabled()) self.feed_second.fetch_add(1, std::memory_order_relaxed);
-                BbStats::midframe_flushes.fetch_add(1, std::memory_order_relaxed);
-            }
-        } else if (EldenCpu::ProbeSecond(self.elden_geometry, self.elden_first_feed,
+        if (EldenCpu::ProbeSecond(self.elden_geometry, self.elden_first_feed,
                                   self.elden_second_probe, !self.scheduler.IsRendering(),
                                   true, self.elden_refed) && !FrameCapture::Active()) {
             self.elden_second_probe = self.elden_geometry + 64;
@@ -1816,11 +1786,7 @@ void Rasterizer::RunDrawPacket(void* context, const u8* data, u32 size) {
             self.elden_geometry >= 704 && Er211::TailProbe(self.elden_geometry,
                 self.elden_closed_probe, open, self.attachment_feedback_loop,
                 self.draw_pipe->ProducerDraining());
-        const bool front540 = cadence540 && self.elden_advance && !open &&
-            self.cadence.credit && self.elden_geometry >= 64 && self.elden_geometry < 96 &&
-            self.elden_geometry >= self.delivery_probe;
-        if ((regular || advance || tail || probe_early || front540) && !FrameCapture::Active()) {
-            if (front540) self.delivery_probe = self.elden_geometry + 32;
+        if ((regular || advance || tail || probe_early) && !FrameCapture::Active()) {
             if (probe_early) self.delivery_probe = self.elden_geometry + 32;
             if (tail) self.elden_closed_probe = self.elden_geometry + 64;
             if (open && (!feed_stored || old_window ||
@@ -1844,19 +1810,13 @@ void Rasterizer::RunDrawPacket(void* context, const u8* data, u32 size) {
             const bool drain = self.draw_pipe->ProducerDraining();
             // One split at most, only after a complete stored draw on an empty queue.
             if (open && pending != 0) return;
-            const bool advance540 = cadence540 && (advance || front540) && !open &&
-                self.cadence.Early(self.elden_geometry,drain,self.draw_pipe->RemainingAtEnd(),pending,
-                    self.closed014.watermark.load(std::memory_order_acquire)) &&
-                !self.attachment_feedback_loop && !self.skin_batch && !self.fault_process_pending &&
-                !self.scheduler.versions.count && !self.runtime.HasImageBarriers();
-            const bool early = advance540 ||
-                (advance && EldenShadow::EarlyFeed(self.elden_geometry, pending, open, drain));
+            const bool early = advance && EldenShadow::EarlyFeed(self.elden_geometry, pending, open, drain);
             const bool late = tail && !drain && Er211::TailFeed(self.elden_geometry, pending);
             const bool earlier = delivery && (empty_feed
                 ? Er239::Feed(self.elden_geometry,pending,open,drain,self.elden_submitted,delayed)
                 : EldenDelivery::Advance(self.elden_geometry,pending,open,drain,self.elden_submitted));
             if (earlier) self.delivery_advanced.fetch_add(1,std::memory_order_relaxed);
-            if (!earlier && !advance540 && !(regular || advance || tail)) return;
+            if (!earlier && !(regular || advance || tail)) return;
             if (!earlier && !early && !late && !(paced && !legacy && !old_window
                     ? (self.elden_advance && !open ? EldenDraw::FeedClosed(self.elden_geometry, pending, drain)
                                : EldenPerf::FeedGeometry(self.elden_geometry, pending))
@@ -1871,10 +1831,6 @@ void Rasterizer::RunDrawPacket(void* context, const u8* data, u32 size) {
                 if (open) self.feed_open.fetch_add(1, std::memory_order_relaxed);
             }
             self.scheduler.Flush();
-            if (cadence540) {
-                self.cadence.advanced = advance540;
-                self.cadence.start = EldenCpu::Cadence::Now();
-            }
             if (open) {
                 // Resuming dynamic rendering loads the attachments stored by
                 // the preceding submission, even if their layouts are unchanged.
@@ -1895,25 +1851,6 @@ void Rasterizer::RunDrawPacket(void* context, const u8* data, u32 size) {
             }
             BbStats::midframe_flushes.fetch_add(1, std::memory_order_relaxed);
         }
-    }
-    if (adaptive014 && paced_delivery && !had_submission && !refeed && feed && self.elden_advance && !self.elden_refed &&
-        had_submission == self.elden_submitted && BbSettings::Get().elden_ring &&
-        self.closed014.Probe(self.elden_geometry, self.elden_first_feed, had_submission,
-            !self.scheduler.IsRendering() && !self.attachment_feedback_loop &&
-            !self.skin_batch && !self.fault_process_pending && !self.scheduler.versions.count &&
-            !self.runtime.HasImageBarriers() && !FrameCapture::Active()) &&
-        !self.PendingSubmissions()) {
-        self.geometry_delivery.sent = 2; // close the extra-feed budget after a late rescue
-        self.elden_submitted = true;
-        self.elden_first_feed = self.elden_geometry;
-        if (BbStats::Enabled()) {
-            self.feed_total.fetch_add(1, std::memory_order_relaxed);
-            self.feed_draws.fetch_add(self.elden_geometry, std::memory_order_relaxed);
-            if (self.draw_pipe->ProducerDraining())
-                self.feed_draining.fetch_add(1, std::memory_order_relaxed);
-        }
-        self.scheduler.Flush();
-        BbStats::midframe_flushes.fetch_add(1, std::memory_order_relaxed);
     }
 }
 
@@ -3788,19 +3725,7 @@ void Rasterizer::DispatchRecord(const ComputePipeline* pipeline) {
                    pending.Same(buffer_infos[1],scheduler.CurrentTick());
         };
         if (eligible()) {
-            // A matching 45x64 dispatch completely overwrites the same destination.
-            // Bindings already recorded own their offsets; never point them at a job.
-            // Keep the full stream for mixed series and for the old paired experiment.
-            const bool replace = pending.count == 1 && EldenCandidate::Instance239() &&
-                Er239::CanReplace(pending.entries[0],pipeline->Handle(),pipeline->GetLayout(),
-                                  buffer_infos[0],buffer_infos[1],scheduler.CurrentTick());
-            if (replace) {
-                ++pending.elided;
-                ++pending.repeated;
-            } else {
-                ++pending.count;
-            }
-            auto& job=pending.entries[pending.count-1];
+            auto& job=pending.entries[pending.count++];
             job.pipeline=pipeline->Handle();
             job.layout=pipeline->GetLayout();
             job.source=buffer_infos[0];
@@ -4000,44 +3925,7 @@ void Rasterizer::Finish() {
 }
 
 void Rasterizer::OnSubmit() {
-    // Liverpool supplies ReasonSubmissionEnd before OnSubmit only with idle
-    // statistics. Mark this same drain when running without instrumentation.
-    static const bool cadence540 = Er210::Enabled("BB_ER014_DELIVERY") &&
-        EldenCandidate::Standalone("BB_ELDEN_CADENCE540");
-    DrainDrawPipe(cadence540 ? DrawPipe::ReasonSubmissionEnd : DrawPipe::ReasonRasterizer);
-    closed014.Begin(elden_geometry);
-    if (cadence540) {
-        const auto now = EldenCpu::Cadence::Now();
-        // Stage B is drained. Keep the normal launch observable without
-        // enabling profiling or retaining per-frame data.
-        struct Window {
-            EldenCpu::Cadence::Time begin{}, elapsed{}, flush{};
-            unsigned frames{}, first{}, advanced{}, extra{}, trained{};
-        };
-        static thread_local Window w;
-        if (!w.begin) w.begin=now;
-        if (elden_geometry) {
-            ++w.frames;
-            w.trained += cadence.credit != 0;
-            if (cadence.start) {
-                ++w.first;
-                w.advanced += cadence.advanced;
-                w.extra += geometry_delivery.sent;
-                w.elapsed += now-cadence.start;
-                w.flush += cadence.cost;
-            }
-        }
-        if (now-w.begin >= 5000000000LL) {
-            const double scale = w.first ? 1e-6/w.first : 0.;
-            std::printf("ER014 540p %.2fs geometry=%u first=%u trained=%u advanced=%u "
-                        "extra=%u first_to_end_ms=%.3f extra_flush_ms=%.3f\n",
-                        (now-w.begin)*1e-9,w.frames,w.first,w.trained,w.advanced,w.extra,
-                        scale*w.elapsed,scale*w.flush);
-            w={};
-        }
-        cadence.Begin(elden_geometry,now);
-    }
-    geometry_delivery.Begin(elden_geometry);
+    DrainDrawPipe();
     elden_geometry = 0;
     delivery_probe = 48;
     static const bool old_window = [] {
@@ -5653,14 +5541,6 @@ void Rasterizer::BindTextures(const Shader::Info& stage, const PreparedStage* pr
         BindTexturesFromSet(stage, prepared, first_image_idx, barrier, set_slot, probe);
     set_timing.outcome=set_hit?1:set_slot?0:-1;
     if (set_hit) {
-        const auto count = static_cast<u32>(stage.images.size());
-        if (scalar_writes.AppendImages(write_index, binding.unified,
-                                       &image_infos[first_image_idx], count)) {
-            write_index += count;
-            binding.unified += count;
-            BindSamplers(stage, sampler_source, binding, write_index);
-            return;
-        }
         // Descriptor writes: one per image (no mip arrays in a memoized set).
         for (u32 i = 0; i < stage.images.size(); ++i) {
             if (!scalar_writes.Append(set_writes, write_index, binding.unified,
@@ -6269,17 +6149,9 @@ bool Rasterizer::BindTexturesFromSet(const Shader::Info& stage, const PreparedSt
         return false;
     }
     // All images are validated before mutating the bindings. Only borrow
-    // pointers up to the first potentially mutating transition.
+    // pointers in the serial native path if every transition is a no-op.
     static const bool shortcut = Er210::Enabled("BB_ELDEN_NATIVE_READ223");
-    // Validate the entire set first. Keep only the leading native reads:
-    // any later transition can invalidate borrowed image references.
-    static const bool prefix_enabled = [] {
-        const char* env = std::getenv("BB_ELDEN_PREFIX013");
-        return !env || *env != '0';
-    }();
-    const bool prefix = prefix_enabled && elden && Er210::Fast() && DrawPipe::OnStageB();
-    Elden223::ReadPrefix reads(prefix || (shortcut && elden && Er210::Fast() &&
-                                           EldenCandidate::Graphics()), count);
+    bool native = shortcut && elden && Er210::Fast() && EldenCandidate::Graphics();
     std::array<VideoCore::Image*, TextureSet::MaxImages> live;
     // Every image still has the backing its view belongs to and needs no refresh.
     for (u32 i = 0; i < count; ++i) {
@@ -6306,11 +6178,11 @@ bool Rasterizer::BindTexturesFromSet(const Shader::Info& stage, const PreparedSt
             set.generation = ~0ull;
             return false;
         }
-        if (reads.whole) {
+        if (native) {
             live[i] = &image;
-            if (entry.proxy || !Elden223::SameNativeRead(image,
+            native = !entry.proxy && Elden223::SameNativeRead(image,
                 vk::ImageLayout::eShaderReadOnlyOptimal, vk::PipelineStageFlagBits2::eAllCommands,
-                vk::AccessFlagBits2::eShaderRead)) reads.Stop(i, prefix);
+                vk::AccessFlagBits2::eShaderRead);
         }
     }
     // The same checks as the old fast path have now passed. A registry change
@@ -6331,12 +6203,12 @@ bool Rasterizer::BindTexturesFromSet(const Shader::Info& stage, const PreparedSt
         stats.images += count;
     }
     slot = nullptr;
-    if (reads.end) {
-        if (reads.whole) ++Er210::stats.native_sets;
-        Er210::stats.native_images += reads.end;
+    if (native) {
+        ++Er210::stats.native_sets;
+        Er210::stats.native_images += count;
         // HelperEligible excludes Elden. GetImage above already touched the
         // LRU. No registration, allocation of images or transition in this loop.
-        for (u32 i = 0; i < reads.end; ++i) {
+        for (u32 i = 0; i < count; ++i) {
             const auto& entry = set.entries[i];
             if (!entry.id) {
                 image_infos.emplace_back(VK_NULL_HANDLE, VK_NULL_HANDLE, vk::ImageLayout::eGeneral);
@@ -6350,9 +6222,9 @@ bool Rasterizer::BindTexturesFromSet(const Shader::Info& stage, const PreparedSt
             ++Er210::stats.readonly;
             image_infos.emplace_back(VK_NULL_HANDLE, entry.view, vk::ImageLayout::eShaderReadOnlyOptimal);
         }
-        if (reads.end == count) return true;
+        return true;
     }
-    for (u32 i = reads.end; i < count; ++i) {
+    for (u32 i = 0; i < count; ++i) {
         const auto& entry = set.entries[i];
         if (!entry.id) {
             image_infos.emplace_back(VK_NULL_HANDLE, VK_NULL_HANDLE, vk::ImageLayout::eGeneral);
@@ -7464,7 +7336,7 @@ namespace Vulkan {
 void Rasterizer::ObserveInstanceDraw(const GraphicsPipeline* pipeline, const RenderState& state) {
     auto& window = instance_window;
     const auto t = std::exchange(instance_trace, InstanceTrace{});
-    if (instance_seen_rendering && pipeline->IsEldenGbuffer() && state.num_color_attachments>=3 &&
+    if (instance_seen_rendering && state.width==1280 && state.height==720 && state.num_color_attachments>=3 &&
         scheduler.WillBeginRendering(state)) {
         const auto* ps = pipeline->GetStages()[u32(Shader::SwStage::Fragment)];
         const auto vs = pipeline->GetStage(Shader::SwStage::Vertex).pgm_hash;
@@ -7540,10 +7412,7 @@ void Rasterizer::BeginGuestRendering(const GraphicsPipeline* pipeline, RenderSta
     }
     static const bool bounded = Er210::Enabled("BB_ELDEN_BOUNDS216");
     const bool native_load_scope = bounded && EldenPair::Use() && BbSettings::Get().elden_ring &&
-        state.num_color_attachments && EldenCpu::NativeScope(state.width, state.height,
-            state.num_color_attachments, pipeline->IsEldenGbuffer(),
-            BbSettings::Get().game_display_width.load(std::memory_order_relaxed),
-            BbSettings::Get().game_display_height.load(std::memory_order_relaxed)) &&
+        state.num_color_attachments && state.width == 1280 && state.height == 720 &&
         state.num_layers == 1 && pipeline->GetGraphicsKey().num_samples == 1 &&
         !upscaler->Enabled() && !scene_targets->Reduced() && !attachment_feedback_loop &&
         !FrameCapture::Active() && !g_gpu_checkpoints && !Trail::Active(scheduler);
