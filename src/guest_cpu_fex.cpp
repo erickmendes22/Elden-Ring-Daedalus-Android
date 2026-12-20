@@ -574,6 +574,8 @@ int guest_cpu_init(void) {
     const char* scale = std::getenv("BB_TSC_SCALE");
     FEXCore::Config::Set(FEXCore::Config::CONFIG_SMALLTSCSCALE, scale && scale[0] == '1' ? "1" : "0");
   }
+  std::fprintf(stderr, "Guest CPU (FEX): scalar TSO configured=%s\n",
+               FEXCore::Config::Get_TSOENABLED()() ? "ON" : "OFF");
   g_features = FEX::FetchHostFeatures();
   g_context = FEXCore::Context::Context::CreateNewContext(g_features).release();
   if (!g_context) return -1;

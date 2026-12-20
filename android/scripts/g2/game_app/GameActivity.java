@@ -25,6 +25,7 @@ import org.libsdl.app.SDLActivity;
  *  for the game started (KEY=VALUE per line; -KEY removes KEY). */
 public class GameActivity extends SDLActivity {
     @Override protected void attachBaseContext(android.content.Context base) {super.attachBaseContext(AppLanguage.attach(base));}
+    static final String DISABLE_TSO_ONCE = "elden.disable_tso_once";
     private boolean gameReady;
     private final EldenCpuMonitor monitor=new EldenCpuMonitor();
     private boolean nativeLibrariesLoaded;
@@ -236,6 +237,13 @@ public class GameActivity extends SDLActivity {
                 Os.unsetenv("BB_ELDEN_ADAPTIVE_AFFINITY");
                 Os.setenv("BB_ELDEN_SAVE_100", baseGame ? "1" : "0", true);
                 Os.setenv("BB_ELDEN_PIPE_PARK", "0", true);
+                // Apply after env files and before SDL starts the guest. Never persist this test.
+                Intent launch = getIntent();
+                boolean tsoOff = savedInstanceState == null && launch != null &&
+                        launch.getBooleanExtra(DISABLE_TSO_ONCE, false);
+                if (launch != null) launch.removeExtra(DISABLE_TSO_ONCE);
+                Os.setenv("FEX_TSOENABLED", tsoOff ? "0" : "1", true);
+                LogExport.note(this, "Elden FEX TSO requested=" + (tsoOff ? "OFF (one launch)" : "ON") + "\n");
                 boolean diagnostics = getSharedPreferences("launcher",0).getBoolean("er_pair_timings",false);
                 Os.setenv("BB_ELDEN_LIGHT_PROFILE",diagnostics?"0":"1",true);
                 Os.setenv("BB_ELDEN_AB216",diagnostics?"1":"0",true);

@@ -124,6 +124,7 @@ public class Launcher extends Activity {
     private RadioGroup fpsLimit;
     private RadioGroup touchPad;
     private CheckBox showFps, uncapped;
+    private CheckBox disableTsoOnce;
     private LinearLayout driverList;
     private RadioGroup drivers;
     private volatile boolean busy;
@@ -574,6 +575,17 @@ public class Launcher extends Activity {
                     dialog.dismiss();
                 }).setNegativeButton(AppLanguage.text("Cancel"),null).show());
             check(options,"60 FPS","elden_patch_60fps",true);
+            disableTsoOnce = new CheckBox(this);
+            disableTsoOnce.setSaveEnabled(false);
+            disableTsoOnce.setChecked(false);
+            disableTsoOnce.setText(er("Disable FEX TSO for one launch (experimental)",
+                    "Desativar TSO do FEX por uma inicialização (experimental)"));
+            disableTsoOnce.setMinHeight(dp(48));
+            disableTsoOnce.setTextSize(15);
+            disableTsoOnce.setPadding(dp(8),dp(5),0,dp(5));
+            options.addView(disableTsoOnce);
+            note(options, er("May cause freezes or incorrect data. Back up your saves before testing.",
+                    "Pode causar travamentos ou erros nos dados. Faça backup dos saves antes de testar."));
             note(options,"Changes apply on the next game start.");
             LinearLayout effects=card(patches,er("IMAGE EFFECTS","EFEITOS DE IMAGEM"));
             erPatch(effects,PatchRecipe.EldenEffect.DOF,"Desativar profundidade de campo");
@@ -1841,6 +1853,10 @@ public class Launcher extends Activity {
         if (pad != null) iniPut("touch_pad", (String) pad.getTag());
         if (report.length() > 0) status(report.toString());
         Intent i = new Intent(this, GameActivity.class);
+        if (eldenRingApp() && disableTsoOnce != null && disableTsoOnce.isChecked()) {
+            i.putExtra(GameActivity.DISABLE_TSO_ONCE, true);
+            disableTsoOnce.setChecked(false);
+        }
         if (!eldenRingApp()) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         startActivity(i);
         finish();
