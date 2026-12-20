@@ -237,7 +237,12 @@ public class GameActivity extends SDLActivity {
                 Os.setenv("BB_FPS_LIMIT","60",true);
                 Os.unsetenv("BB_ELDEN_ADAPTIVE_AFFINITY");
                 Os.setenv("BB_ELDEN_SAVE_100", baseGame ? "1" : "0", true);
-                Os.setenv("BB_ELDEN_PIPE_PARK", "0", true);
+                boolean waitSavings = getIntent().getStringExtra("er_aot_dir")!=null &&
+                    getSharedPreferences("launcher",0).getBoolean("er_aot_waits",true);
+                Os.setenv("BB_ER_AOT_WAITS",waitSavings?"1":"0",true);
+                Os.setenv("BB_ELDEN_PIPE_PARK",waitSavings?"1":"0",true);
+                if(waitSavings)Os.setenv("BB_PIPE_SPIN_US","12",true);
+                else Os.unsetenv("BB_PIPE_SPIN_US");
                 boolean diagnostics = getSharedPreferences("launcher",0).getBoolean("er_pair_timings",false);
                 Os.setenv("BB_ELDEN_LIGHT_PROFILE",diagnostics?"0":"1",true);
                 Os.setenv("BB_ELDEN_AB216",diagnostics?"1":"0",true);
@@ -254,7 +259,7 @@ public class GameActivity extends SDLActivity {
                 Os.setenv("BB_ELDEN_INLINE_SIGNALS","0",true);
                 Os.setenv("BB_ELDEN_PENDING223","0",true);
                 Os.setenv("BB_ELDEN_GEOMETRY211","0",true);
-                LogExport.note(this, "ER241 empty239=" + !baseGame + " cpuBase=0.2.33 nativeReads=false pending=false inlineSignals=false pipePark=false\n");
+                LogExport.note(this, "ER241 empty239=" + !baseGame + " cpuBase=0.2.33 nativeReads=false pending=false inlineSignals=false pipePark=" + waitSavings + " aotWaits=" + waitSavings + "\n");
                 Os.setenv("BB_ELDEN_VRS","0",true);
                 Os.setenv("BB_ELDEN_VRS_CUTOUT","0",true);
                 Os.setenv("BB_FRAME_GEN", "off", true);

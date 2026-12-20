@@ -50,7 +50,7 @@ int guest_context_set(const ErContext* in) {
     er_host->replace=true;
     return 1;
 }
-uint64_t guest_cpu_return_address(){return bbr_return_pc(0);}
+uint64_t guest_cpu_return_address(){return er_host ? er_host->returnPC : bbr_return_pc(0);}
 uint64_t guest_cpu_guest_rsp(){return guest_cpu_stack_pointer();}
 uint64_t guest_cpu_fault_rip(uintptr_t){return self && self->s && self->depth ? self->s->rip : 0;}
 int guest_cpu_describe_thread(char* dst,size_t len){

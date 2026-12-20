@@ -12,6 +12,7 @@
 #pragma once
 
 #include <cstdlib>
+#include <cstdio>
 #include "bbport_threads.h"
 
 #include <array>
@@ -241,6 +242,9 @@ private:
         Common::SetCurrentThreadName("bb:DrawRec");
         stage_b_thread.SetCurrent();
         stage_b_tid.store(static_cast<u32>(gettid()), std::memory_order_release);
+#ifdef __ANDROID__
+        std::printf("Elden DrawRec tid=%d\n",int(gettid()));
+#endif
 #ifndef _WIN32
         if (clockid_t clock; pthread_getcpuclockid(pthread_self(), &clock) == 0) {
             BbStats::draw_thread_clock.store(static_cast<int>(clock), std::memory_order_release);

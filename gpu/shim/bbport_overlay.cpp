@@ -1017,6 +1017,21 @@ void NotePresent() {
         if (elapsed >= 5.0f) {
             std::printf("Frame rate: %.1f FPS, slowest frame %.1f ms\n", frames / elapsed, worst);
             if (compact) {
+#ifdef __ANDROID__
+                // ART may rename a native thread after it attaches. Measure by CPU clock.
+                static int old_clock = -1;
+                static u64 old_ns = 0;
+                const int draw_clock = BbStats::draw_thread_clock.load(std::memory_order_acquire);
+                timespec draw_time{};
+                if (draw_clock != -1 && clock_gettime(static_cast<clockid_t>(draw_clock), &draw_time)==0) {
+                    const u64 ns=u64(draw_time.tv_sec)*1000000000ull+u64(draw_time.tv_nsec);
+                    if (old_clock==draw_clock && ns>=old_ns && frames>0 && elapsed<6.0f)
+                        std::printf("Elden DrawRec CPU %.2f%% %.3f ms/frame frames=%d\n",
+                                    double(ns-old_ns)/(elapsed*1e7),double(ns-old_ns)/(frames*1e6),frames);
+                    old_ns=ns;
+                    old_clock=draw_clock;
+                } else old_clock=-1;
+#endif
                 const auto d = BbStats::draws.load(std::memory_order_relaxed);
                 const auto c = BbStats::dispatches.load(std::memory_order_relaxed);
                 const auto f = BbStats::midframe_flushes.load(std::memory_order_relaxed);

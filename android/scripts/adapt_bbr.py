@@ -9,20 +9,20 @@ def edit(a,b):
     s=s.replace(a,b)
 edit('[[gnu::noinline]] void HostCall', '''struct ErHost {
     GuestState* s;
-    uint64_t target;
+    uint64_t target, returnPC;
     // guest_context_set writes the entire payload before setting replace.
     // Ordinary host calls need only the guest pointer, target and flag.
     uint64_t regs[16],rip;
     uint32_t mx;
     uint16_t fcw;
     bool replace;
-    ErHost(GuestState* state, uint64_t pc) : s(state), target(pc), replace(false) {}
+    ErHost(GuestState* state, uint64_t pc, uint64_t ret) : s(state), target(pc), returnPC(ret), replace(false) {}
 };
 thread_local ErHost* er_host;
 static unsigned char er_traps[65536];
 static void (*er_unresolved)(uint32_t,uintptr_t);
 [[gnu::noinline]] void HostCall''')
-edit('    Trace(t, EvHost, reinterpret_cast<uint64_t>(fn), sp, ret);','''    ErHost frame{s,target};
+edit('    Trace(t, EvHost, reinterpret_cast<uint64_t>(fn), sp, ret);','''    ErHost frame{s,target,ret};
     ErHost* parent=er_host;
     er_host=&frame;
     auto slot=reinterpret_cast<uintptr_t>(fn)-reinterpret_cast<uintptr_t>(er_traps);

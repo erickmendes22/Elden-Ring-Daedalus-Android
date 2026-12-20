@@ -70,6 +70,15 @@ static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
 static ThreadAttr *attributes;
 static GuestThread *threads;
 static int32_t next_guest_id=1;
+#ifdef __ANDROID__
+#include "er_yield.h"
+static _Thread_local ErYieldState er_poll;
+static _Thread_local int er_wait_role;
+static void er_wait_init(int role) {
+    const char *env=getenv("BB_ER_AOT_WAITS");
+    er_wait_role=env && env[0]=='1' && getenv("BB_AOT") ? role : 0;
+}
+#endif
 static _Thread_local GuestThread *current;
 static _Thread_local int32_t guest_errno;
 static uintptr_t guest_thread_dtors;
@@ -160,6 +169,9 @@ void runtime_thread_attach_host(const char *name) {
 void runtime_thread_attach_main(void) {
     GuestThread *t=runtime_thread_current();
     snprintf(t->name,sizeof(t->name),"main");
+#ifdef __ANDROID__
+    er_wait_init(1);
+#endif
 #if defined(__linux__)
     errno=0;
     int n=getpriority(PRIO_PROCESS,0);
@@ -343,6 +355,9 @@ static void *host_start(void *p) {
 #endif
     attach(t);
     set_host_name(t->name);
+#ifdef __ANDROID__
+    if (!strncmp(t->name,"GXWorker:",9)) er_wait_init(2);
+#endif
     runtime_set_guest_fpu();
     if (t->attr.affinity!=0x7f) apply_affinity(t,1);
 #if defined(__linux__)
@@ -446,7 +461,24 @@ static ABI __attribute__((noreturn)) void thread_exit(void *value) {
     /* No host unwinder: guest frames have no registered FDEs. */
     exit_longjmp(t);
 }
-static ABI int32_t thread_yield(void) { sched_yield(); return 0; }
+static ABI int32_t thread_yield(void) {
+#ifdef __ANDROID__
+    if (er_wait_role) {
+        er_guest_yield(&er_poll,guest_cpu_return_address());
+        if (!er_poll.report) er_poll.report=er_poll.last;
+        if (er_poll.last-er_poll.report>=5000000000ull) {
+            printf("AOT yields tid=%d role=%s calls=%llu parks=%llu last_cpu=%d\n",
+                   (int)syscall(SYS_gettid),er_wait_role==1?"main":"GX",
+                   (unsigned long long)er_poll.calls,(unsigned long long)er_poll.parks,sched_getcpu());
+            er_poll.report=er_poll.last;
+            er_poll.calls=er_poll.parks=0;
+        }
+        return 0;
+    }
+#endif
+    sched_yield();
+    return 0;
+}
 static ABI int32_t thread_get_prio(GuestThread *t,int *prio) {
     if (!find_thread(t)) return ERR(3);
     if (!prio) return ERR(22);

@@ -32,7 +32,7 @@ edit('lower_ops.cpp', '  case OP_LOADMEM: {', '''  case OP_VLOADVECTORMASKED:
   }
   case OP_LOADMEM: {''')
 edit('version.h', '#define BBR_COMPILER_VERSION "3-tlou-string"',
-     '#define BBR_COMPILER_VERSION "5-elden-jumps"')
+     '#define BBR_COMPILER_VERSION "6-elden-gx"')
 
 # The implicit and explicit SSE4.2 instructions share aggregation and flags.
 # FEX encodes REX.W in control bit 8. Use unsigned arithmetic for INT_MIN.
@@ -129,3 +129,30 @@ edit('compile.cpp', '        optimizeModule(*mod, *tm, opt.target.opt);', '''   
         }''')
 edit('compile.cpp', '        if (!emitObject(*mod, *tm, obj)) { failed = true; continue; }',
      '        if (!emitObject(*mod, *backend, obj)) { failed = true; continue; }')
+
+# GX publishes stack-backed output vectors, increments the phase count and
+# polls the completed count before reading other workers' slots. A plain ARM
+# load of that count does not acquire the writes preceding a locked increment.
+# Match the three phases in one mapped function, including its resume units.
+edit('lifter.h', 'struct UnitMeta {', '''struct UnitMeta {
+  bool erGxPhase = false;''')
+edit('lifter.cpp', '        UnitMeta meta;', '''        UnitMeta meta;
+        if (f.start <= 0x2a9c5bb && f.end >= 0x2a9cd79 && f.end - f.start <= 0x1000) {
+          const auto* code = reinterpret_cast<const uint8_t*>(lo);
+          const auto at = [&](uint64_t pc) { return code + (pc - f.start); };
+          constexpr uint8_t arrive[] = {0xf0,0x41,0xff,0x45,0x14};
+          constexpr uint8_t poll[] = {0x41,0x8b,0x45,0x14};
+          meta.erGxPhase = !std::memcmp(at(0x2a9c65b), arrive, sizeof arrive)
+                        && !std::memcmp(at(0x2a9cc85), arrive, sizeof arrive)
+                        && !std::memcmp(at(0x2a9cd45), arrive, sizeof arrive)
+                        && !std::memcmp(at(0x2a9c690), poll, sizeof poll)
+                        && !std::memcmp(at(0x2a9ccb5), poll, sizeof poll)
+                        && !std::memcmp(at(0x2a9cd75), poll, sizeof poll);
+        }''')
+edit('lower_ops.cpp', '  const bool vol = quietLoop.count(curBlock) != 0;', '''  const bool gx = meta && meta->erGxPhase;
+  const bool vol = gx || quietLoop.count(curBlock) != 0;''')
+edit('lower_ops.cpp', 'l->setVolatile(vol); return l;', '''l->setVolatile(vol);
+    if (gx) B.CreateFence(AtomicOrdering::Acquire);
+    return l;''')
+store = 'void Lower::storeVal(Value* addr, Value* v, unsigned bytes, bool fpr) {'
+edit('lower_ops.cpp', store, store + '\n  if (meta && meta->erGxPhase) B.CreateFence(AtomicOrdering::Release);')

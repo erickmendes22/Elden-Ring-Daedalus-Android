@@ -479,7 +479,7 @@ static void fault(int sig, siginfo_t *info, void *context) {
       /* The guest code bytes at that rip (an x86 dump identifies generated code). */
       unsigned long long grip=guest_cpu_fault_rip(rip);
       if (grip) {
-          int len=snprintf(line,sizeof(line),"  FEX fault guest RIP: 0x%llx (offset 0x%llx in image if mapped)\n",
+          int len=snprintf(line,sizeof(line),"  Last guest RIP: 0x%llx (offset 0x%llx in image if mapped)\n",
                            grip, grip >= (uintptr_t)image ? grip - (uintptr_t)image : 0);
           if (len>0) { ssize_t w_=write(2,line,(size_t)len); (void)w_; }
       } else if (n>0) {
@@ -496,6 +496,16 @@ static void fault(int sig, siginfo_t *info, void *context) {
           }
       } }
 #if defined(__aarch64__)
+    // AOT can keep the last call continuation in guest RIP. Record the actual
+    // faulting ARM64 instruction without dereferencing the PC in the handler.
+    {
+        uint32_t op;
+        struct iovec dst={&op,sizeof op}, src={(void *)rip,sizeof op};
+        if (process_vm_readv(getpid(),&dst,1,&src,1,0)==(ssize_t)sizeof op) {
+            int n=snprintf(line,sizeof line,"  ARM64 fault instruction=%08x\n",(unsigned)op);
+            if (n>0 && n<(int)sizeof line) { ssize_t w_=write(2,line,(size_t)n); (void)w_; }
+        }
+    }
     /* Host registers (FEX keeps the guest GPRs in fixed host registers while JIT code runs). */
     for (int r=0;r<31;r+=4) {
         char regs[160]; int p=0;

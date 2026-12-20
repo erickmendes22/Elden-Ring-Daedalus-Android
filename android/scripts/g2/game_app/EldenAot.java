@@ -11,7 +11,7 @@ import java.util.regex.*;
 import org.json.*;
 final class EldenAot {
     private static final String LIBRARY = "libeldenaot.so";
-    private static final String COMPILER_VERSION = "5-elden-jumps";
+    private static final String COMPILER_VERSION = "6-elden-gx";
     // The ARM64 optimization level is part of the prepared library's identity.
     private static final int AOT_CACHE_REVISION = 48;
     static File root(Context ctx) {
