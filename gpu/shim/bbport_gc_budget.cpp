@@ -35,11 +35,12 @@ namespace BbGcBudget {
 namespace {
 using u64 = std::uint64_t;
 constexpr u64 MiB = 1ull << 20;
-constexpr u64 FloorMiB = 1024;
 
 std::atomic<u64> used_bytes{0};
 std::atomic<u64> budget{0};      ///< bytes; 0: not set
 std::atomic<bool> is_short{false};
+std::atomic<bool> emergency{true};
+
 u64 start_bytes = 0;
 
 struct Memory {
@@ -47,6 +48,11 @@ struct Memory {
     bool have = false;
     double psi_full = -1.0; ///< PSI memory "full" avg10, -1: not readable
 };
+
+bool Critical(const Memory& m) {
+    return !m.have || m.available < 512 * MiB || m.psi_full >= 15.0 ||
+           (m.swap_total && m.swap_free < m.swap_total / 5);
+}
 
 Memory Read() {
     Memory m;
@@ -102,6 +108,7 @@ void Watch() {
             current = next;
             budget.store(current, std::memory_order_relaxed);
         }
+        emergency.store(Critical(m), std::memory_order_relaxed);
         is_short.store(decision.short_memory, std::memory_order_relaxed);
         const auto now = clock::now();
         if (current != logged && now - last_log >= std::chrono::seconds(5)) {
@@ -135,7 +142,7 @@ u64 Bytes() {
         start_bytes = mb * MiB;
         budget.store(start_bytes, std::memory_order_relaxed);
         const char* adapt = std::getenv("BB_GC_ADAPT");
-        if (!(adapt && adapt[0] == '0') && start_bytes > FloorMiB * MiB) {
+        if (!(adapt && adapt[0] == '0')) {
             std::thread(Watch).detach();
         }
         return true;
@@ -144,6 +151,10 @@ u64 Bytes() {
 }
 
 void ReportUsage(std::uint64_t bytes) {used_bytes.store(bytes,std::memory_order_relaxed);}
+
+bool Emergency() {
+    return emergency.load(std::memory_order_relaxed);
+}
 
 bool Short() {
     return is_short.load(std::memory_order_relaxed);

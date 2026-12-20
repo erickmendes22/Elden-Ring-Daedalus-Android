@@ -18,5 +18,11 @@ namespace BbGcBudget {
 std::uint64_t Bytes();
 /// The system is short of memory: the collector frees textures idle for a few seconds, not 20.
 bool Short();
+bool Emergency();
+// Protect only the most recent second while OS headroom permits. A cache
+// larger than 3/4 of the whole budget must still drain without delay.
+constexpr bool ProtectHot(bool emergency, std::uint64_t images, std::uint64_t budget) {
+    return !emergency && budget && images < budget / 4 * 3;
+}
 void ReportUsage(std::uint64_t bytes);
 } // namespace BbGcBudget

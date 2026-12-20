@@ -1781,8 +1781,9 @@ public class Launcher extends Activity {
                 if (selection.startsWith("pkg:custom_") && selection.substring(4).matches("[A-Za-z0-9_.-]+")) {
                     pkg = new File(driversDir(),selection.substring(4));
                 } else {
-                    String bundled = ER16;
-                    String version = "ER16-profile";
+                    boolean a7 = useER17() && !selection.equals("er16-force");
+                    String bundled = a7 ? "Turnip_V41_Elden_Ring_ER17_A7XX" : ER16;
+                    String version = a7 ? "ER17" : "ER16-profile";
                     pkg = new File(driversDir(),bundled);
                     JSONObject meta = packageMeta(pkg);
                     if (meta == null || !version.equals(meta.optString("packageVersion")) ||
@@ -1856,6 +1857,14 @@ public class Launcher extends Activity {
     }
 
     /** "turnip" (the bundled Turnip), "system", or "pkg:<folder>" (an installed package). */
+    private boolean useER17() {
+        long family = (gpuChip >>> 24) & 255;
+        if (family == 0x43 || family == 7) return true;
+        if (family != 0) return false;
+        String model = readText(new File("/sys/class/kgsl/kgsl-3d0/gpu_model"));
+        return java.util.regex.Pattern.compile("(?i)adreno[^0-9]*7[0-9]{2}(?![0-9])").matcher(model).find();
+    }
+
     private String driver() {
         String d = prefs.getString("driver", null);
         if (d == null) d = prefs.contains("turnip") ? (prefs.getBoolean("turnip", false) ? "turnip" : "system") : "auto";
@@ -1914,7 +1923,8 @@ public class Launcher extends Activity {
             automatic = "Turnip Gen8 V37 (Adreno 8xx)";
         else if (turnip && kgsl) automatic = AppLanguage.text("Bundled Turnip") + " (Adreno)";
         if (eldenRingApp()) {
-            options.add(new String[]{"er16","TURNIP ELDEN RING"});
+            options.add(new String[]{"er16",useER17() ? "TURNIP ER17 · Adreno 7xx" : "TURNIP ER16"});
+            if (useER17()) options.add(new String[]{"er16-force","TURNIP ER16"});
         } else {
         options.add(new String[] {"auto", AppLanguage.text("Automatic") + ": " + automatic});
         if (turnip) options.add(new String[] {"turnip", AppLanguage.text("Bundled Turnip")+" · Mesa 26.2.5 · Adreno"+(kgsl?"":" · "+AppLanguage.text("Adreno GPU not detected"))});

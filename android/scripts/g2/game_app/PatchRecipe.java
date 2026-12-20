@@ -179,7 +179,7 @@ final class PatchRecipe {
             eldenFailure = "Unsupported Elden Ring render size: " + width + "x" + height;
             return null;
         }
-        if (!patchResolution && !fps60 && effects.isEmpty()) return new byte[24];
+
         try {
             final long base = 0x400000L;
             List<long[]> places = new ArrayList<>();
@@ -210,6 +210,22 @@ final class PatchRecipe {
                 long imageSize = ByteBuffer.wrap(head, 8, 8).order(ByteOrder.LITTLE_ENDIAN).getLong();
                 long imageAt = f.length() - imageSize;
                 if (imageSize <= 0 || imageAt < 16) return null;
+                // Check the entire allocator, including the preserved prologue and exit.
+                // The generated replacement is assembled from tests/er_pool.S.
+                int pool = update ? 0x2a270e0 : 0x2c221a0;
+                byte[] function = new byte[247];
+                if (pool + function.length > imageSize) return null;
+                f.seek(imageAt + pool);
+                f.readFully(function);
+                if (!hex(MessageDigest.getInstance("SHA-256").digest(function)).equals(
+                        "eff39b013f6e80843345e68a2bddf78c9a44dce9d67b656d16aeaf1133c6f7a6")) {
+                    eldenFailure = "Unexpected pool allocator in " + version;
+                    return null;
+                }
+                writes.add(new EldenWrite(pool + 0x400022, "49", "6a"));
+                writes.add(new EldenWrite(pool + 0x400034,
+                        hex(java.util.Arrays.copyOfRange(function, 52, 235)),
+                        "4c8b70104889c14c29f1763ef6c1077539493b4f407733498b0e4889481048ff48184885c90f858c00000049890f498d5720488b3a48890248894708488938488950084d85f6756feb9831c948894810488948184531f6ebd2498b7f5831d2492b57484d8b67404531f6488b07498d742420ff50584885c0743d4989c64e8d04204d8907498b4f5048ffc94989481849ff4708498b57304c89c631ff4829d648893e4889f748ffc975f249897010909090909090909090"));
                 for (EldenWrite write : writes) {
                     long offset = write.address - base;
                     byte[] bytes = unhex(write.replacement);
@@ -237,7 +253,7 @@ final class PatchRecipe {
             out.put("BBPATCH2".getBytes("US-ASCII")).putLong(base).putLong(places.size());
             for (int i=0; i<places.size(); i++)
                 out.putLong(places.get(i)[0]).putLong(places.get(i)[1]).put(contents.get(i));
-            included.add("Elden Ring " + version);
+            included.add("Elden Ring " + version + " · pool guard");
             if (patchResolution) included.add(width == 1280 ? "720p (Bachata Plus)" : width + "x" + height);
             if (fps60) included.add("60 FPS");
             for (EldenEffect effect : EldenEffect.values()) {

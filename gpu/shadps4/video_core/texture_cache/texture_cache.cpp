@@ -1713,6 +1713,16 @@ void TextureCache::UntrackImageTail(ImageId image_id) {
 void TextureCache::GarbageCollectImages() {
     const auto now = std::chrono::steady_clock::now();
 #ifdef __ANDROID__
+    static const bool paced = [] {
+        const char* flag = std::getenv("BB_ER_GC");
+        return !flag || flag[0] != '0';
+    }();
+    const bool er = paced && BbSettings::Get().elden_ring;
+    const bool protect = er && !BbGcBudget::Emergency();
+    if (protect) {
+        if (now < gc_next_image_scan) return;
+        gc_next_image_scan = now + std::chrono::milliseconds(16);
+    }
     const bool retain_recent = BbSettings::Get().spider_man && !BbGcBudget::Short();
     if (retain_recent) {
         if (now < gc_next_image_scan && total_used_memory < critical_gc_memory) {
@@ -1721,7 +1731,7 @@ void TextureCache::GarbageCollectImages() {
         gc_next_image_scan = now + std::chrono::milliseconds(100);
     }
 #else
-    constexpr bool retain_recent = false;
+    constexpr bool retain_recent = false, er = false;
 #endif
     if (instance.CanReportMemoryUsage()) {
         total_used_memory = instance.GetDeviceMemoryUsage();
@@ -1766,7 +1776,7 @@ void TextureCache::GarbageCollectImages() {
 #endif
     const u64 idle_tick=gc_tick_at_second[(second-idle_seconds)%gc_tick_at_second.size()];
     const u64 recent_tick = gc_tick_at_second[(second - 8) % gc_tick_at_second.size()];
-    if (retain_recent && total_used_memory >= pressure_gc_memory) {
+    if ((retain_recent || er) && total_used_memory >= pressure_gc_memory) {
         const u64 reclaimed = runtime.GetStagingPool().TrimForTexturePressure();
         if (reclaimed != 0) {
             BbStats::pressure_staging_bytes_freed.fetch_add(reclaimed, std::memory_order_relaxed);
@@ -1778,6 +1788,10 @@ void TextureCache::GarbageCollectImages() {
         return;
     }
     std::scoped_lock lock{mutex};
+#ifdef __ANDROID__
+    const bool hot = protect && BbGcBudget::ProtectHot(false, registered_image_bytes, BbGcBudget::Bytes());
+    const u64 hot_tick = gc_tick_at_second[(second - 1) % gc_tick_at_second.size()];
+#endif
     bool pressured = false;
     bool aggresive = false;
     u64 ticks_to_destroy = 0;
@@ -1798,6 +1812,9 @@ void TextureCache::GarbageCollectImages() {
         if (retain_recent && pressured && total_used_memory < critical_gc_memory) {
             below_tick = std::min(below_tick, recent_tick);
         }
+#ifdef __ANDROID__
+        if (hot && pressured) below_tick = std::min(below_tick, hot_tick);
+#endif
         visited=0;
     };
     const auto clean_up = [&](ImageId image_id) {
@@ -1839,7 +1856,12 @@ void TextureCache::GarbageCollectImages() {
     configure(false);
     lru_cache.ForEachItemBelow(below_tick, clean_up);
 
-    if (total_used_memory >= critical_gc_memory) {
+    if (total_used_memory >= critical_gc_memory
+#ifdef __ANDROID__
+        && (!hot || hot_tick > below_tick || num_deletions == 0)
+#endif
+    ) {
+        // Avoid a second walk over the same protected range.
         // If we are still over the critical limit, run an aggressive GC
         configure(true);
         lru_cache.ForEachItemBelow(below_tick, clean_up);

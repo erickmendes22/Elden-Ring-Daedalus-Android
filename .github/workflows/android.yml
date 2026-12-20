@@ -2,7 +2,7 @@ name: Android APK
 
 on:
   push:
-    branches: [main, elden-ring-daedalus-android]
+    branches: [main, elden-ring-daedalus-android, release/0.1.1-er17-a7xx]
     paths-ignore: ['**/*.md']
   workflow_dispatch:
 
