@@ -51,6 +51,17 @@ struct FaultPairs {
 // Only for the deferred, fingerprinted 45x64 copy jobs. At scope end
 // no draw can observe an intermediate restore. Every draw already uses
 // its own immutable ring slice. Keep the final pre/post dependencies.
+// Adjacent restore jobs are interchangeable only after all vertex
+// bindings of the preceding draw have copied their immutable slice offsets.
+template<class Job, class Pipeline, class Layout, class Buffer>
+constexpr bool CanReplace(const Job& last, Pipeline pipeline, Layout layout,
+                          const Buffer& src, const Buffer& dst, std::uint64_t tick) {
+    return last.tick == tick && last.pipeline == pipeline && last.layout == layout &&
+        last.destination == dst && src.buffer != dst.buffer &&
+        last.source.buffer != dst.buffer && src.range == 11520 &&
+        last.source.range == 11520 && dst.range == 11520 &&
+        ((src.offset | dst.offset | last.source.offset) & 3) == 0;
+}
 template<class Entries>
 constexpr unsigned FirstRestore(const Entries& jobs, unsigned n, bool enabled) {
     if (!enabled || n < 2 || n > jobs.size()) return 0;

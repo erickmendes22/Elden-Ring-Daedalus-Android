@@ -3726,7 +3726,19 @@ void Rasterizer::DispatchRecord(const ComputePipeline* pipeline) {
                    pending.Same(buffer_infos[1],scheduler.CurrentTick());
         };
         if (eligible()) {
-            auto& job=pending.entries[pending.count++];
+            // A matching 45x64 dispatch completely overwrites the same destination.
+            // Bindings already recorded own their offsets; never point them at a job.
+            // Keep the full stream for mixed series and for the old paired experiment.
+            const bool replace = pending.count == 1 && EldenCandidate::Instance239() &&
+                Er239::CanReplace(pending.entries[0],pipeline->Handle(),pipeline->GetLayout(),
+                                  buffer_infos[0],buffer_infos[1],scheduler.CurrentTick());
+            if (replace) {
+                ++pending.elided;
+                ++pending.repeated;
+            } else {
+                ++pending.count;
+            }
+            auto& job=pending.entries[pending.count-1];
             job.pipeline=pipeline->Handle();
             job.layout=pipeline->GetLayout();
             job.source=buffer_infos[0];
@@ -5542,6 +5554,14 @@ void Rasterizer::BindTextures(const Shader::Info& stage, const PreparedStage* pr
         BindTexturesFromSet(stage, prepared, first_image_idx, barrier, set_slot, probe);
     set_timing.outcome=set_hit?1:set_slot?0:-1;
     if (set_hit) {
+        const auto count = static_cast<u32>(stage.images.size());
+        if (scalar_writes.AppendImages(write_index, binding.unified,
+                                       &image_infos[first_image_idx], count)) {
+            write_index += count;
+            binding.unified += count;
+            BindSamplers(stage, sampler_source, binding, write_index);
+            return;
+        }
         // Descriptor writes: one per image (no mip arrays in a memoized set).
         for (u32 i = 0; i < stage.images.size(); ++i) {
             if (!scalar_writes.Append(set_writes, write_index, binding.unified,

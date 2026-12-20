@@ -309,8 +309,15 @@ private:
             }
             at += header->size;
             packets_run.store(++completed, std::memory_order_release);
-            consumed.store(at, std::memory_order_seq_cst);
-            WakeDrain();
+            // Only one producer. A blocking drain targets its current head,
+            // at least as far as this acquired publication. Intermediate
+            // completions still publish all bytes to ring-space waiters.
+            if (at < available) {
+                consumed.store(at, std::memory_order_release);
+            } else {
+                consumed.store(at, std::memory_order_seq_cst);
+                WakeDrain();
+            }
         }
     }
 
