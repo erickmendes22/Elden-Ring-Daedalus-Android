@@ -1591,16 +1591,17 @@ void Rasterizer::RunDrawPacket(void* context, const u8* data, u32 size) {
     const auto* blocks = reinterpret_cast<const u16*>(in);
     in += AlignPacket(packet.num_blocks * sizeof(u16));
     auto& regs = self.pipe_regs;
-    self.draw_state_memo.dirty |= packet.regs_reset;
+    bool state_dirty = self.draw_state_memo.dirty || packet.regs_reset;
     if (packet.regs_reset) {
         regs.SetDefaults();
     }
     for (u32 i = 0; i < packet.num_blocks; ++i) {
-        self.draw_state_memo.dirty |= DrawStateMemo::inputs[blocks[i]];
+        state_dirty |= DrawStateMemo::inputs[blocks[i]];
         std::memcpy(regs.reg_array.data() + blocks[i] * AmdGpu::RegDirty::BlockWords, in,
                     AmdGpu::RegDirty::BlockWords * sizeof(u32));
         in += AmdGpu::RegDirty::BlockWords * sizeof(u32);
     }
+    self.draw_state_memo.dirty = state_dirty;
     ASSERT(packet.num_stages <= Shader::Info::MaxUdSnapshots);
     Shader::Info::ud_snapshot_thread.SetCurrent();
     for (u32 i = 0; i < packet.num_stages; ++i) {
@@ -6149,9 +6150,17 @@ bool Rasterizer::BindTexturesFromSet(const Shader::Info& stage, const PreparedSt
         return false;
     }
     // All images are validated before mutating the bindings. Only borrow
-    // pointers in the serial native path if every transition is a no-op.
+    // pointers up to the first potentially mutating transition.
     static const bool shortcut = Er210::Enabled("BB_ELDEN_NATIVE_READ223");
-    bool native = shortcut && elden && Er210::Fast() && EldenCandidate::Graphics();
+    // Validate the entire set first. Keep only the leading native reads:
+    // any later transition can invalidate borrowed image references.
+    static const bool prefix_enabled = [] {
+        const char* env = std::getenv("BB_ELDEN_PREFIX013");
+        return !env || *env != '0';
+    }();
+    const bool prefix = prefix_enabled && elden && Er210::Fast() && DrawPipe::OnStageB();
+    Elden223::ReadPrefix reads(prefix || (shortcut && elden && Er210::Fast() &&
+                                           EldenCandidate::Graphics()), count);
     std::array<VideoCore::Image*, TextureSet::MaxImages> live;
     // Every image still has the backing its view belongs to and needs no refresh.
     for (u32 i = 0; i < count; ++i) {
@@ -6178,11 +6187,11 @@ bool Rasterizer::BindTexturesFromSet(const Shader::Info& stage, const PreparedSt
             set.generation = ~0ull;
             return false;
         }
-        if (native) {
+        if (reads.whole) {
             live[i] = &image;
-            native = !entry.proxy && Elden223::SameNativeRead(image,
+            if (entry.proxy || !Elden223::SameNativeRead(image,
                 vk::ImageLayout::eShaderReadOnlyOptimal, vk::PipelineStageFlagBits2::eAllCommands,
-                vk::AccessFlagBits2::eShaderRead);
+                vk::AccessFlagBits2::eShaderRead)) reads.Stop(i, prefix);
         }
     }
     // The same checks as the old fast path have now passed. A registry change
@@ -6203,12 +6212,12 @@ bool Rasterizer::BindTexturesFromSet(const Shader::Info& stage, const PreparedSt
         stats.images += count;
     }
     slot = nullptr;
-    if (native) {
-        ++Er210::stats.native_sets;
-        Er210::stats.native_images += count;
+    if (reads.end) {
+        if (reads.whole) ++Er210::stats.native_sets;
+        Er210::stats.native_images += reads.end;
         // HelperEligible excludes Elden. GetImage above already touched the
         // LRU. No registration, allocation of images or transition in this loop.
-        for (u32 i = 0; i < count; ++i) {
+        for (u32 i = 0; i < reads.end; ++i) {
             const auto& entry = set.entries[i];
             if (!entry.id) {
                 image_infos.emplace_back(VK_NULL_HANDLE, VK_NULL_HANDLE, vk::ImageLayout::eGeneral);
@@ -6222,9 +6231,9 @@ bool Rasterizer::BindTexturesFromSet(const Shader::Info& stage, const PreparedSt
             ++Er210::stats.readonly;
             image_infos.emplace_back(VK_NULL_HANDLE, entry.view, vk::ImageLayout::eShaderReadOnlyOptimal);
         }
-        return true;
+        if (reads.end == count) return true;
     }
-    for (u32 i = 0; i < count; ++i) {
+    for (u32 i = reads.end; i < count; ++i) {
         const auto& entry = set.entries[i];
         if (!entry.id) {
             image_infos.emplace_back(VK_NULL_HANDLE, VK_NULL_HANDLE, vk::ImageLayout::eGeneral);

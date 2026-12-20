@@ -8,7 +8,7 @@
 #include <errno.h>
 #include <time.h>
 typedef struct { int type; } GuestAttr;
-typedef struct { pthread_mutex_t native; } GuestMutex;
+typedef struct GuestMutex { pthread_mutex_t native; } GuestMutex;
 static size_t created;
 static int32_t translate_mutex_error(int e);
 static inline int32_t orbis_error(int e) {
@@ -270,6 +270,13 @@ void runtime_mutex_report(void) {
 }
 
 /* Audited SysV calls with at most six integer/pointer arguments and no FP inputs. */
+// Exact SysV int32(GuestMutex**) imports only.
+int runtime_mutex_unary(const void *fn) {
+    return fn == (const void *)mutex_lock || fn == (const void *)mutex_unlock ||
+           fn == (const void *)mutex_trylock || fn == (const void *)posix_mutex_lock ||
+           fn == (const void *)posix_mutex_unlock || fn == (const void *)posix_mutex_trylock;
+}
+
 int runtime_mutex_register_args(const void *fn) {
     return fn == (const void *)mutex_lock ||
            fn == (const void *)mutex_unlock ||
