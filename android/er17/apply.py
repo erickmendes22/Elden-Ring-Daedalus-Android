@@ -16,7 +16,7 @@ edit("test_er16_tiles.py","c.info.chip=7","c.info.chip=8")
 edit("er16_tiling.h","ER16 profile tiles=", "ER17 profile tiles=")
 edit("package.py","ER16 profile tiles=", "ER17 profile tiles=")
 edit("package.py",'packageVersion="ER16-profile"', 'packageVersion="ER17"')
-edit("package.py","ER16 Profile G8","ER17 A7xx")
+edit("package.py","ER16 Profile G8","ER17 A7XX")
 edit("package.py","Diagnostic for Daedalus 0.2.33. Mesa da3f9ea A8xx ER15 + exact tile reuse with per-thread counters. No performance target certified.",
      "Daedalus 0.1.1. Mesa da3f9ea. Exact GMEM and VSC layout reuse for A7xx. Profile counters enabled.")
 edit("package.py","ER16-profile.zip","ER17_A7XX.zip")
@@ -38,3 +38,9 @@ edit("er16-tiling.patch","+   // Runtime debug flags", """+   if (++misses >= 24
 +      bypass = 509;
 +   }
 +   // Runtime debug flags""")
+edit("package.py",'    assert z.testzip() is None\n    assert set(z.namelist())', '''    assert z.testzip() is None
+    entry = json.loads(z.read("meta.json"))
+    assert entry["name"].replace(" ", "_") + ".zip" == target.name
+    assert entry["packageVersion"] == "ER17"
+    assert entry["libraryName"] == "libvulkan_freedreno.so"
+    assert set(z.namelist())''')
