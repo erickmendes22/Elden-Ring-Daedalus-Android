@@ -17,6 +17,12 @@
 #endif
 
 namespace BbThreads {
+// The launcher may restrict rendering to six fast cores on an octa-core
+// phone. Count that mask for prep workers, not as the machine topology.
+constexpr bool DrawPipelineDefault(bool elden, unsigned available, unsigned hardware) {
+    return available >= 8 || (elden && available >= 6 && hardware >= 8);
+}
+
 #ifdef _WIN32
 /// Hardware threads available to the process (its affinity mask).
 inline unsigned Available() {

@@ -778,7 +778,21 @@ bool Rasterizer::DrawPipeWanted() {
         return env[0] == '1';
     }
     // Reserve enough threads for stage B to spin while draws flow.
-    return BbThreads::Available() >= 8;
+    const unsigned available = BbThreads::Available();
+#ifdef __ANDROID__
+    const bool elden = BbSettings::Get().elden_ring;
+    const long configured = sysconf(_SC_NPROCESSORS_CONF);
+    const unsigned hardware = configured > 0 ? static_cast<unsigned>(configured)
+                                             : std::thread::hardware_concurrency();
+    const bool enabled = BbThreads::DrawPipelineDefault(elden, available, hardware);
+    if (elden) {
+        std::printf("ER012 draw pipeline mask=%u hardware=%u requested=%u\n",
+                    available, hardware, unsigned(enabled));
+    }
+    return enabled;
+#else
+    return available >= 8;
+#endif
 }
 
 u64 Rasterizer::PendingSubmissions() {
