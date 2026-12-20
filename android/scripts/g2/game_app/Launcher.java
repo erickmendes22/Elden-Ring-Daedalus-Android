@@ -813,7 +813,7 @@ public class Launcher extends Activity {
                 more.setText(AppLanguage.text("Advanced")+(expand?"  −":"  +"));
             });
             helpCard.addView(advanced);
-            check(advanced, er("1.00 instance copies (experimental)", "Cópias de instâncias da 1.00 (experimental)"), "er_instances239", useER18() && !driver().equals("er16-force") && !driver().startsWith("pkg:"));
+            check(advanced, er("1.00 instance copies (experimental)", "Cópias de instâncias da 1.00 (experimental)"), "er_instances239", false);
             check(advanced, "CPU and submission timings (diagnostics)", "er_timing239", false);
             check(advanced, er("Detailed GPU A/B comparison", "Comparação A/B detalhada da GPU"), "er_pair_timings", false);
             button(advanced, "Export GPU capture", v -> LogExport.pickCapture(this));
