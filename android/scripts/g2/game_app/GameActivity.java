@@ -266,16 +266,23 @@ public class GameActivity extends SDLActivity {
                 Os.unsetenv("BB_AOT");
                 Os.unsetenv("BB_AOT_MISS_LOG");
                 Os.unsetenv("BB_ER_AOT_PROFILE");
+                // AOT folds patches into the image and removes these flags before launch.
+                int p = bootArgs.indexOf("--patches"), label = bootArgs.indexOf("--patch-labels");
+                String patchSummary = (p >= 0 && p+1 < bootArgs.size()
+                    ? new File(bootArgs.get(p+1)).getName() + " (" + new File(bootArgs.get(p+1)).length() + " bytes)"
+                    : "none") + "; labels: " +
+                    (label >= 0 && label+1 < bootArgs.size() ? bootArgs.get(label+1) : "none");
                 String nativeDir=getIntent().getStringExtra("er_aot_dir");
                 if(nativeDir!=null) {
                     File work=new File(nativeDir).getCanonicalFile();
                     File root=EldenAot.root(this).getCanonicalFile();
                     String prefix=root.getPath()+"/";
                     if(!work.getPath().startsWith(prefix) ||
-                       !work.getPath().substring(prefix.length()).matches("[a-f0-9]{64}/([a-f0-9]{64}|none)(/fast)?") ||
+                       !work.getPath().substring(prefix.length()).matches("[a-f0-9]{64}/([a-f0-9]{64}|none)(/o1)?") ||
                        !new File(work,"ready").isFile() || !new File(work,"libeldenaot.so").isFile() ||
                        !new File(work,"boot-linked.bin").isFile())
                         throw new IllegalStateException("Invalid native AOT cache");
+                    LogExport.note(this,"AOT ARM64 profile="+AotCommand.level(!"o1".equals(work.getName()))+"\n");
                     Os.setenv("BB_AOT",new File(work,"libeldenaot.so").getPath(),true);
                     Os.setenv("BB_AOT_MISS_LOG",new File(work,"misses.txt").getPath(),true);
                     bootArgs.set(0,new File(work,"boot-linked.bin").getPath());
@@ -285,14 +292,9 @@ public class GameActivity extends SDLActivity {
                     }
                     erAot=true;
                 }
-                int p = bootArgs.indexOf("--patches"), label = bootArgs.indexOf("--patch-labels");
                 LogExport.note(this, "ER224 profile=0.2.16 entry="+(erAot?"libmain_aot.so":"libmain.so")+" renderer=libbbgpu.so experimental=0 mode=0 instances239=" + instances239 + "\n");
                 LogExport.note(this, EldenCpuMonitor.launcherSummary());
-                LogExport.note(this, "Launcher patch arguments: " +
-                    (p >= 0 && p+1 < bootArgs.size()
-                        ? new File(bootArgs.get(p+1)).getName() + " (" + new File(bootArgs.get(p+1)).length() + " bytes)"
-                        : "none") + "; labels: " +
-                    (label >= 0 && label+1 < bootArgs.size() ? bootArgs.get(label+1) : "none") + "\n");
+                LogExport.note(this, "Launcher patch arguments: " + patchSummary + "\n");
                 File captures = new File(d, "captures");
                 captures.mkdirs();
                 Os.setenv("BB_CAPTURE_DIR", captures.getAbsolutePath(), true);

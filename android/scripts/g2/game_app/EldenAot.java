@@ -49,7 +49,8 @@ final class EldenAot {
             long units = meta.optLong("unit_count");
             String stats = readText(work.resolve("compile.txt"));
             Matcher traps = TRAPS.matcher(stats);
-            if (meta.optInt("abi_version") != 2 || units <= 0 || meta.optLong("so_size") != Files.size(library) ||
+            if (!AotCommand.matchesProfile(work,stats) ||
+                    meta.optInt("abi_version") != 2 || units <= 0 || meta.optLong("so_size") != Files.size(library) ||
                     !COMPILER_VERSION.equals(meta.optString("compiler_version")) ||
                     !meta.optString("so_sha256").equals(libraryHash) || !traps.find() ||
                     !stats.contains("units " + units + " (lift failures 0)") ||
@@ -112,22 +113,21 @@ final class EldenAot {
         String bootHash=hash(boot.toPath(),job), patchHash=patches==null?"none":hash(patches.toPath(),job);
         job.check();
         Path legacy=root(ctx).toPath().resolve(bootHash).resolve(patchHash);
-        boolean slow=ctx.getSharedPreferences("launcher",0).getBoolean("er_aot_optimize",false);
+        boolean useO2=ctx.getSharedPreferences("launcher",0).getBoolean("er_aot_optimize",false);
         // Preserve completed releases and partial -O2 builds. Never mix object files.
-        Path work=Files.createDirectories(slow ? legacy : legacy.resolve("fast"));
+        Path work=Files.createDirectories(AotCommand.directory(legacy,useO2));
         Path input=work.resolve("boot-linked.bin"), ready=work.resolve("ready"), lib=work.resolve(LIBRARY);
         TreeSet<Long> extra=new TreeSet<>(AotEntryCoverage.misses(legacy.resolve("misses.txt")));
         extra.addAll(AotEntryCoverage.misses(legacy.resolve("fast/misses.txt")));
-        for(Path candidate:slow?Collections.singletonList(legacy):Arrays.asList(work,legacy)){
-            Path marker=candidate.resolve("ready");
-            if(!Files.isRegularFile(marker))continue;
+        extra.addAll(AotEntryCoverage.misses(legacy.resolve("o1/misses.txt")));
+        if(Files.isRegularFile(ready)){
             try {
-                String libHash=hash(candidate.resolve(LIBRARY),job);
-                if(readText(marker).equals(digest+hash(candidate.resolve("boot-linked.bin"),job)+libHash) &&
-                    AotEntryCoverage.read(candidate.resolve("required-entries.txt")).containsAll(extra)){
-                    verifiedUnits(candidate,libHash);
+                String libHash=hash(lib,job);
+                if(readText(ready).equals(digest+hash(input,job)+libHash) &&
+                    AotEntryCoverage.read(work.resolve("required-entries.txt")).containsAll(extra)){
+                    verifiedUnits(work,libHash);
                     job.check();
-                    return candidate.toFile();
+                    return work.toFile();
                 }
             }catch(InterruptedIOException cancelled){throw cancelled;}catch(IOException stale){progress.accept("Reconstruindo o cache AOT");}
         }
@@ -149,7 +149,7 @@ final class EldenAot {
             starts.addAll(extra);
         }
         List<String> pcs=AotEntryCoverage.write(entries,starts,empty);
-        AotCommand commands=new AotCommand(compiler,game.toPath(),work,pcs,slow);
+        AotCommand commands=new AotCommand(compiler,game.toPath(),work,pcs,useO2);
         Path checked=work.resolve("preflight.ok"),probeMap=work.resolve("preflight-units.txt");
         String imageHash=hash(input,job);
         String identity="entries-v2:"+digest+imageHash+hash(entries,job)+hash(work.resolve("link.json"),job);
@@ -167,7 +167,7 @@ final class EldenAot {
         job.check();
         Path[] outputs={lib,work.resolve("libeldenaot.json"),work.resolve("compile.txt"),work.resolve("unit-map.txt")};
         for(Path file:outputs)Files.deleteIfExists(file);
-        execute(commands.compile(),work,progress,job,false,slow?"ARM64 O2":"ARM64 rápido");
+        execute(commands.compile(),work,progress,job,false,"ARM64 "+AotCommand.level(useO2));
         for(Path file:outputs)requireOutput(file,"Compilação ARM64");
         job.check();
         String libHash=hash(lib,job);

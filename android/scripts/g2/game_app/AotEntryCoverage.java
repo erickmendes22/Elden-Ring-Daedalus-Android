@@ -14,6 +14,23 @@ import java.util.TreeSet;
 
 /** Required explicit unit starts, not just the compiler's unsupported-op count. */
 final class AotEntryCoverage {
+    // bb-recomp writes offsets with %#x (plain 0 for zero). Read directly
+    // from the line to avoid a regex, token array and boxed offsets per unit.
+    private static long offset(String line, int begin, int end) {
+        if (end == begin+1 && line.charAt(begin)=='0') return 0;
+        if (end < begin+3 || end > begin+10 || !line.startsWith("0x",begin))
+            throw new NumberFormatException();
+        long value=0;
+        for(int i=begin+2;i<end;++i){
+            int digit=Character.digit(line.charAt(i),16);
+            if(digit<0)throw new NumberFormatException();
+            value=(value<<4)|digit;
+        }
+        return value;
+    }
+
+    private static boolean flag(char c) { return c=='0'||c=='1'; }
+
     static List<Long> read(Path path) throws IOException {
         List<Long> entries = new ArrayList<>();
         for (String line : Files.readAllLines(path, StandardCharsets.US_ASCII)) {
@@ -80,17 +97,19 @@ final class AotEntryCoverage {
         try (BufferedReader input = Files.newBufferedReader(unitMap, StandardCharsets.US_ASCII)) {
             for (String line; (line = input.readLine()) != null;) {
                 if (!line.startsWith("unit ")) continue;
-                String[] fields = line.split("\\s+");
-                if (fields.length != 6) throw new IOException("Mapa AOT invalido: " + line);
                 try {
-                    long start = Long.decode(fields[1]);
+                    int a=line.indexOf(' ',5), b=line.indexOf(' ',a+1), n=line.length();
+                    if(a<0 || b<0 || n<b+6 || !flag(line.charAt(b+1)) || line.charAt(b+2)!=' '
+                       || line.charAt(n-2)!=' ' || !flag(line.charAt(n-1)))throw new NumberFormatException();
+                    long start = offset(line,5,a);
+                    offset(line,b+3,n-2); // function start
                     // This is the compiler's preliminary UnitMeta.end, NOT the
                     // final bbr_unit_end. emitTable normalizes end <= entry to
                     // the next unit (or textEnd). Entry membership is sufficient;
                     // the compiler also checks the final starts equal this map.
-                    Long.decode(fields[2]);
+                    offset(line,a+1,b);
                     if (start <= previous || start >= (512L << 20)) throw new NumberFormatException();
-                    missing.remove(start);
+                    if (!missing.isEmpty() && start == missing.first()) missing.pollFirst();
                     previous = start;
                     ++count;
                 } catch (NumberFormatException bad) { throw new IOException("Mapa AOT invalido: " + line); }

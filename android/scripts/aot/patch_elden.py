@@ -73,3 +73,59 @@ edit('lower_vector.cpp', '  case OP_VPCMPISTRX: {', '''  case OP_VPCMPESTRX: {
     return true;
   }
   case OP_VPCMPISTRX: {''')
+
+# Large granular switches can outlast all the other workers. Move just the
+# largest pending one to the front without clustering memory-heavy modules.
+# Object indices, keys, progress accounting and final link order stay fixed.
+edit('compile.cpp', '  std::atomic<unsigned> next {0};', '''  unsigned firstShard = 0;
+  uint64_t largestGranular = 0;
+  if (wantCode && opt.target.opt == 1 && plan.jobs > 1 && !granular.empty()) {
+    for (unsigned k = 0; k < nshards; ++k) {
+      if (keep[k]) continue;
+      for (size_t j = bound[k]; j < bound[k+1]; ++j) {
+        const Func& f = funcs[todo[j]];
+        if (f.end > f.start && f.end - f.start > largestGranular && granular.count(f.start)) {
+          largestGranular = f.end - f.start;
+          firstShard = k;
+        }
+      }
+    }
+  }
+  std::atomic<unsigned> next {0};''')
+edit('compile.cpp', '''      const unsigned k = next++;
+      if (k >= nshards || bbrStopRequested()) break;
+      if (keep[k]) continue;
+      bbrProgress(k, nshards);''', '''      const unsigned rank = next++;
+      if (rank >= nshards || bbrStopRequested()) break;
+      const unsigned k = rank == 0 ? firstShard : rank <= firstShard ? rank - 1 : rank;
+      if (keep[k]) continue;
+      bbrProgress(rank, nshards);''')
+
+# Very large resume switches can exhaust LLVM's register allocator. Use
+# the baseline pipeline only for modules containing such a unit. Do not
+# promote the massive switch to SSA and then spill it in fast codegen.
+edit('compile.cpp', '  UnitLowerer& ul; ShardStats& st;', '''  UnitLowerer& ul; ShardStats& st;
+  bool wideResume = false;''')
+edit('compile.cpp', '    ul.lower(entry, ir, &lr, &meta);', '''    ul.lower(entry, ir, &lr, &meta);
+    if (lr.granularCases >= 4096) wideResume = true;''')
+edit('compile.cpp', '    h.u64(opt.target.aarch64); h.u64(opt.target.opt);', '''    if (opt.target.aarch64 && opt.target.opt == 1) h.str("elden-o1-wide-v3");
+    h.u64(opt.target.aarch64); h.u64(opt.target.opt);''')
+edit('compile.cpp', '    Lifter lifter(img, liftOpt);\n    auto tm = makeTargetMachine(opt.target);', '''    Lifter lifter(img, liftOpt);
+    std::unique_ptr<TargetMachine> wideMachine;
+    auto tm = makeTargetMachine(opt.target);''')
+edit('compile.cpp', '        optimizeModule(*mod, *tm, opt.target.opt);', '''        TargetMachine* backend = tm.get();
+        if (opt.target.aarch64 && opt.target.opt == 1 && sink.wideResume) {
+          if (!wideMachine) {
+            auto wide = opt.target;
+            wide.opt = 0;
+            wideMachine = makeTargetMachine(wide);
+            if (!wideMachine) { failed = true; return; }
+          }
+          backend = wideMachine.get();
+          fprintf(stderr, "ARM64 O1: bounded codegen for shard %u (%zu units, large resume switch)\\n",
+                  k, st.unitVaddrs.size());
+        } else {
+          optimizeModule(*mod, *tm, opt.target.opt);
+        }''')
+edit('compile.cpp', '        if (!emitObject(*mod, *tm, obj)) { failed = true; continue; }',
+     '        if (!emitObject(*mod, *backend, obj)) { failed = true; continue; }')

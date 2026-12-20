@@ -44,6 +44,7 @@ int guest_context_get(ErContext* out) {
 }
 int guest_context_set(const ErContext* in) {
     if(!er_host || !in) return 0;
+    static_assert(sizeof(er_host->regs)==sizeof(in->gpr));
     std::memcpy(er_host->regs,in->gpr,sizeof(in->gpr));
     er_host->rip=in->rip; er_host->mx=in->mxcsr; er_host->fcw=in->fcw;
     er_host->replace=true;

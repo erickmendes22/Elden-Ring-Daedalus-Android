@@ -11,7 +11,19 @@ final class AotCommand {
     private final List<String> common;
     private final Path game, work;
 
-    AotCommand(Path compiler, Path game, Path work, List<String> pcs, boolean optimized) {
+    // Keep prior O2 objects resumable. Never load a legacy fast (-O0) library as O1.
+    static Path directory(Path root, boolean useO2) {
+        return useO2 ? root : root.resolve("o1");
+    }
+
+    static String level(boolean useO2) { return useO2 ? "-O2" : "-O1"; }
+
+    static boolean matchesProfile(Path work, String stats) {
+        boolean useO2 = !"o1".equals(work.getFileName().toString());
+        return stats.contains("compile summary (aarch64, "+level(useO2)+",");
+    }
+
+    AotCommand(Path compiler, Path game, Path work, List<String> pcs, boolean useO2) {
         this.game=game.toAbsolutePath();
         this.work=work;
         common=new ArrayList<>(Arrays.asList(compiler.toString(),
@@ -20,8 +32,10 @@ final class AotCommand {
             "--check-entries",String.join(",",pcs),
             "--target","aarch64","--host","armv8.2","--resume-entries",
             "--no-callee-saved","--no-nice","--progress"));
-        if(optimized)common.addAll(Arrays.asList("-O2","--jobs","2","--shards","64"));
-        else common.add("-O0");
+        common.add(level(useO2));
+        if(useO2)common.addAll(Arrays.asList("--jobs","2","--shards","64"));
+        // Isolate large switches, leave the worker count to the memory planner.
+        else common.addAll(Arrays.asList("--shards","256"));
     }
 
     List<String> inspect() {

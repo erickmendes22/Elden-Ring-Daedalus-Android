@@ -16,15 +16,26 @@ public class TestEldenAotCommands {
     public static void main(String[] args){
         Path game=Path.of("/storage/emulated/0/CUSA18723"),root=Path.of("/private/cache with spaces");
         for(boolean optimized:new boolean[]{false,true}){
-            Path work=optimized?root:root.resolve("fast");
+            Path work=AotCommand.directory(root,optimized);
+            if(!work.equals(optimized?root:root.resolve("o1")))throw new AssertionError(work);
+            for(int level=0;level<=2;level++){
+                String summary="== compile summary (aarch64, -O"+level+", 256 shards, 6 threads) ==";
+                if(AotCommand.matchesProfile(work,summary)!=(level==(optimized?2:1)))
+                    throw new AssertionError("Wrong cache profile: "+summary);
+            }
             AotCommand command=new AotCommand(Path.of("/lib/libbbrecomp.so"),game,work,List.of("0x10","0x1000"),optimized);
             List<String> probe=command.inspect(),build=command.compile();
             for(List<String> call:List.of(probe,build)){
                 option(call,"--boot",work.resolve("boot-linked.bin"));
                 option(call,"--extra-entries",work.resolve("required-entries.txt"));
                 if(!call.containsAll(List.of("--check-entries","0x10,0x1000","--target","aarch64",
-                        "--resume-entries",optimized?"-O2":"-O0")))throw new AssertionError(call);
-                if(!optimized)forbid(call,"--jobs","--shards");
+                        "--resume-entries",optimized?"-O2":"-O1")))throw new AssertionError(call);
+                forbid(call,"-O0",optimized?"-O1":"-O2");
+                if(optimized&&!call.containsAll(List.of("--jobs","2","--shards","64")))throw new AssertionError(call);
+                if(!optimized){
+                    forbid(call,"--jobs");
+                    if(!"256".equals(call.get(call.indexOf("--shards")+1)))throw new AssertionError(call);
+                }
             }
             // The 0.1.5 command requested library verification before generation.
             forbid(probe,"--so","--json","--game-dir","--bundle-dir","--stats","--resume",
@@ -42,6 +53,6 @@ public class TestEldenAotCommands {
             option(build,"--dump-units",work.resolve("unit-map.txt"));
             if(!build.contains("--resume")||!probe.equals(command.inspect()))throw new AssertionError(build);
         }
-        System.out.println("PASS isolated ARM64 input checks and library generation, O0 and O2");
+        System.out.println("PASS isolated ARM64 input checks and library generation, O1 and O2");
     }
 }
