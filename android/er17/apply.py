@@ -20,3 +20,21 @@ edit("package.py","ER16 Profile G8","ER17 A7xx")
 edit("package.py","Diagnostic for Daedalus 0.2.33. Mesa da3f9ea A8xx ER15 + exact tile reuse with per-thread counters. No performance target certified.",
      "Daedalus 0.1.1. Mesa da3f9ea. Exact GMEM and VSC layout reuse for A7xx. Profile counters enabled.")
 edit("package.py","ER16-profile.zip","ER17_A7XX.zip")
+# Reduce collisions between power-of-two pixel budgets. All fields still
+# compare exactly. High-entropy workloads periodically retry after backoff.
+edit("er16_tiling.h","(h ^ (h >> 11) ^ (h >> 22)) & 31",
+     "(h ^ (full_pixels >> 12) ^ (full_pixels >> 17) ^ ((avoid_pixels >> 10) << 1) ^ (align_w >> 2) ^ (width >> 8) ^ (height >> 8)) & 31")
+edit("er16-tiling.patch","@@ -545,6 +554,45 @@","@@ -545,6 +554,56 @@")
+edit("er16-tiling.patch","+   if (cache.get(key, fb->tiling)) {", """+   static thread_local unsigned misses, bypass;
++   if (bypass) {
++      --bypass;
++      tu_framebuffer_init_tiling_config_uncached(fb, device, pass);
++      return;
++   }
++   if (cache.get(key, fb->tiling)) {
++      misses = 0;""")
+edit("er16-tiling.patch","+   // Runtime debug flags", """+   if (++misses >= 24) {
++      misses = 0;
++      bypass = 509;
++   }
++   // Runtime debug flags""")

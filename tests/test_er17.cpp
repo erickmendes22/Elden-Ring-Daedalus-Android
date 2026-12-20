@@ -26,6 +26,6 @@ int main() {
         assert(!cache.get(k,out));
     }
     printf("synthetic repeated 720p keys: hits %u/%u\n",hits,2247*150);
-    assert(hits>0);
+    assert(hits==2247*150-8);
 #endif
 }

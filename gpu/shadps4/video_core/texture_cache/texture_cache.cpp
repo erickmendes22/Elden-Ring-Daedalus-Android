@@ -1776,7 +1776,11 @@ void TextureCache::GarbageCollectImages() {
 #endif
     const u64 idle_tick=gc_tick_at_second[(second-idle_seconds)%gc_tick_at_second.size()];
     const u64 recent_tick = gc_tick_at_second[(second - 8) % gc_tick_at_second.size()];
-    if ((retain_recent || er) && total_used_memory >= pressure_gc_memory) {
+    // Repeated full staging-pool walks can dominate bursts of tiny submissions.
+    // This timer limits only idle staging trims, never emergency image reclaim.
+    static thread_local std::chrono::steady_clock::time_point next_trim{};
+    if ((retain_recent || (er && now >= next_trim)) && total_used_memory >= pressure_gc_memory) {
+        if (er) next_trim = now + std::chrono::milliseconds(100);
         const u64 reclaimed = runtime.GetStagingPool().TrimForTexturePressure();
         if (reclaimed != 0) {
             BbStats::pressure_staging_bytes_freed.fetch_add(reclaimed, std::memory_order_relaxed);
