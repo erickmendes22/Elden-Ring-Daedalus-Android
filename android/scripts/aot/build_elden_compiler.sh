@@ -58,7 +58,7 @@ BB_SKIP_BUILD=1 bash arm64/package-android.sh
 mkdir -p "$dest"
 cp -r out/android/{libbbrecomp.so,bundle,licenses,VERSION} "$dest/"
 cd "$dest"
-grep -aqF 6-elden-gx libbbrecomp.so
+grep -aqF 7-elden-guards libbbrecomp.so
 grep -aqF bbr_vpcmpestrx bundle/helpers-aarch64.o
 sha256sum libbbrecomp.so bundle/* licenses/* VERSION > checksums
 echo "$key" > key

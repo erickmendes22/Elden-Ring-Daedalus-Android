@@ -11,7 +11,7 @@ import java.util.regex.*;
 import org.json.*;
 final class EldenAot {
     private static final String LIBRARY = "libeldenaot.so";
-    private static final String COMPILER_VERSION = "6-elden-gx";
+    private static final String COMPILER_VERSION = "7-elden-guards";
     // The ARM64 optimization level is part of the prepared library's identity.
     private static final int AOT_CACHE_REVISION = 48;
     static File root(Context ctx) {
@@ -35,7 +35,7 @@ final class EldenAot {
     static String readText(Path path)throws IOException {
         return new String(Files.readAllBytes(path),java.nio.charset.StandardCharsets.UTF_8);
     }
-    private static long verifiedUnits(Path work,String libraryHash) throws IOException {
+    private static long verifiedUnits(Path work,String libraryHash,Job job) throws IOException {
         Path library = work.resolve(LIBRARY);
         byte[] elf = new byte[20];
         try (DataInputStream raw = new DataInputStream(Files.newInputStream(library))) { raw.readFully(elf); }
@@ -48,13 +48,14 @@ final class EldenAot {
             JSONObject meta = new JSONObject(readText(work.resolve("libeldenaot.json")));
             long units = meta.optLong("unit_count");
             String stats = readText(work.resolve("compile.txt"));
+            job.memoryProfile=AotCommand.memoryProfile(stats);
             Matcher traps = TRAPS.matcher(stats);
             if (!AotCommand.matchesProfile(work,stats) ||
                     meta.optInt("abi_version") != 2 || units <= 0 || meta.optLong("so_size") != Files.size(library) ||
                     !COMPILER_VERSION.equals(meta.optString("compiler_version")) ||
                     !meta.optString("so_sha256").equals(libraryHash) || !traps.find() ||
                     !stats.contains("units " + units + " (lift failures 0)") ||
-                    stats.contains("LoadMemTSO") || stats.contains("StoreMemTSO")) {
+                    job.memoryProfile==null) {
                 throw new IOException("O cache AOT falhou na validação do ABI, SHA-256 ou relatório");
             }
             if (!traps.group(1).equals("0")) {
@@ -67,6 +68,7 @@ final class EldenAot {
         }
     }
     static final class Job {
+        String memoryProfile;
         volatile boolean cancelled;
         private volatile Process child;
         void cancel() {
@@ -125,7 +127,7 @@ final class EldenAot {
                 String libHash=hash(lib,job);
                 if(readText(ready).equals(digest+hash(input,job)+libHash) &&
                     AotEntryCoverage.read(work.resolve("required-entries.txt")).containsAll(extra)){
-                    verifiedUnits(work,libHash);
+                    verifiedUnits(work,libHash,job);
                     job.check();
                     return work.toFile();
                 }
@@ -171,7 +173,7 @@ final class EldenAot {
         for(Path file:outputs)requireOutput(file,"Compilação ARM64");
         job.check();
         String libHash=hash(lib,job);
-        long n=verifiedUnits(work,libHash);
+        long n=verifiedUnits(work,libHash,job);
         if(!lib.toFile().setReadOnly())throw new IOException("Não foi possível proteger a biblioteca AOT");
         Path pending=work.resolve("ready.part");
         job.check();

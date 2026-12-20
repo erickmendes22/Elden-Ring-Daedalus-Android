@@ -10,7 +10,7 @@ extern "C" {
 struct ErContext { uint64_t gpr[16], rip; uint32_t mxcsr; uint16_t fcw; };
 void er_init(void* (*map)(size_t,int)) {
     bbr_init_engine(map);
-    std::printf("Elden ARM64 AOT ABI 2, no TSO, native dispatch only\n");
+    std::printf("Elden ARM64 AOT ABI 2, native dispatch only\n");
 }
 void er_image(uintptr_t base,size_t bytes) { guest_cpu_code(base,bytes); }
 uintptr_t guest_aot_import_trap(uint32_t id,const void* fn,const char*) {

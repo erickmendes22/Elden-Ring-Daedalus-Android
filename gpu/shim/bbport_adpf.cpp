@@ -9,6 +9,7 @@
 // they wait for work, so their CPU time says nothing about the frame and is not measured (they are
 // in the session, which is what the hint's boost applies to).
 #include "bbport_adpf.h"
+#include "bbport_toggles.h"
 #include "core/emulator_settings.h"
 
 #include <dlfcn.h>
@@ -320,6 +321,9 @@ void StartThermal() {
 } // namespace
 
 void RegisterMainThread() {
+    clockid_t clock{};
+    const int id = pthread_getcpuclockid(pthread_self(), &clock)==0 ? int(clock) : -1;
+    BbStats::main_thread_clock.store(id, std::memory_order_release);
     Init();
     State& s = S();
     if (!s.enabled) {

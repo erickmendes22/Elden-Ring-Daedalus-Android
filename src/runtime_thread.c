@@ -479,6 +479,9 @@ static ABI int32_t thread_yield(void) {
     sched_yield();
     return 0;
 }
+int runtime_thread_register_args(const void *fn) {
+    return fn == (const void *)thread_yield;
+}
 static ABI int32_t thread_get_prio(GuestThread *t,int *prio) {
     if (!find_thread(t)) return ERR(3);
     if (!prio) return ERR(22);

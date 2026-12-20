@@ -482,13 +482,14 @@ void VideoOutDriver::Flip(const Request& req) {
                         frames ? double(BbStats::reduced_draws.exchange(0)) / frames : 0.0,
                         frames ? double(BbStats::scene_draws.exchange(0)) / frames : 0.0);
 #ifndef _WIN32
-            // Only three clock queries per reporting window, not per draw or
+            // Only four clock queries per reporting window, not per draw or
             // fault. Process CPU contains both stages; these rows are not additive.
-            static int prev_cpu_clock[3] = {-1, -1, -1};
-            static u64 prev_cpu_ns[3]{};
+            static int prev_cpu_clock[4] = {-1, -1, -1, -1};
+            static u64 prev_cpu_ns[4]{};
             const int cpu_clocks[] = {static_cast<int>(CLOCK_PROCESS_CPUTIME_ID),
-                BbStats::gpu_thread_clock.load(), BbStats::draw_thread_clock.load()};
-            const char* cpu_names[] = {"process", "stage A", "stage B"};
+                BbStats::gpu_thread_clock.load(), BbStats::draw_thread_clock.load(),
+                BbStats::main_thread_clock.load(std::memory_order_acquire)};
+            const char* cpu_names[] = {"process", "stage A", "stage B", "SDLThread"};
             for (unsigned i = 0; i < std::size(cpu_clocks); ++i) {
                 timespec ts{};
                 if (cpu_clocks[i] == -1 || clock_gettime(static_cast<clockid_t>(cpu_clocks[i]), &ts)) {
@@ -496,7 +497,7 @@ void VideoOutDriver::Flip(const Request& req) {
                     continue;
                 }
                 const u64 ns = u64(ts.tv_sec)*1000000000ull + u64(ts.tv_nsec);
-                if (prev_cpu_clock[i] == cpu_clocks[i] && ns >= prev_cpu_ns[i]) {
+                if (frames && window > 0 && prev_cpu_clock[i] == cpu_clocks[i] && ns >= prev_cpu_ns[i]) {
                     const double delta_ns = double(ns-prev_cpu_ns[i]);
                     std::printf("Elden CPU execution %s: %.3f on-CPU-ms/frame, %.1f%% of one core\n",
                         cpu_names[i], delta_ns/frames/1e6, delta_ns/(window*1e7));

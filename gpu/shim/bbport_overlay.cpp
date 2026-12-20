@@ -1019,18 +1019,24 @@ void NotePresent() {
             if (compact) {
 #ifdef __ANDROID__
                 // ART may rename a native thread after it attaches. Measure by CPU clock.
-                static int old_clock = -1;
-                static u64 old_ns = 0;
-                const int draw_clock = BbStats::draw_thread_clock.load(std::memory_order_acquire);
-                timespec draw_time{};
-                if (draw_clock != -1 && clock_gettime(static_cast<clockid_t>(draw_clock), &draw_time)==0) {
-                    const u64 ns=u64(draw_time.tv_sec)*1000000000ull+u64(draw_time.tv_nsec);
-                    if (old_clock==draw_clock && ns>=old_ns && frames>0 && elapsed<6.0f)
-                        std::printf("Elden DrawRec CPU %.2f%% %.3f ms/frame frames=%d\n",
-                                    double(ns-old_ns)/(elapsed*1e7),double(ns-old_ns)/(frames*1e6),frames);
-                    old_ns=ns;
-                    old_clock=draw_clock;
-                } else old_clock=-1;
+                static int old_clock[2] = {-1, -1};
+                static u64 old_ns[2]{};
+                const int clocks[] = {BbStats::draw_thread_clock.load(std::memory_order_acquire),
+                                      BbStats::main_thread_clock.load(std::memory_order_acquire)};
+                for (unsigned i=0; i<2; ++i) {
+                    timespec stamp{};
+                    if (clocks[i]==-1 || clock_gettime(static_cast<clockid_t>(clocks[i]), &stamp)) {
+                        old_clock[i]=-1;
+                        continue;
+                    }
+                    const u64 ns=u64(stamp.tv_sec)*1000000000ull+u64(stamp.tv_nsec);
+                    if (old_clock[i]==clocks[i] && ns>=old_ns[i] && frames>0 && elapsed<6.0f)
+                        std::printf("Elden %s CPU %.2f%% %.3f ms/frame frames=%d\n",
+                                    i ? "SDLThread" : "DrawRec", double(ns-old_ns[i])/(elapsed*1e7),
+                                    double(ns-old_ns[i])/(frames*1e6),frames);
+                    old_ns[i]=ns;
+                    old_clock[i]=clocks[i];
+                }
 #endif
                 const auto d = BbStats::draws.load(std::memory_order_relaxed);
                 const auto c = BbStats::dispatches.load(std::memory_order_relaxed);

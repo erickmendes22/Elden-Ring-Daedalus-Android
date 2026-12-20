@@ -103,6 +103,7 @@ inline std::atomic<std::uint64_t> image_upload_bytes_saved{0}, linear_readback_w
     image_expand_copy_bytes_saved{0}, image_barriers_merged{0}, pressure_staging_bytes_freed{0};
 inline std::atomic<std::uint64_t> buffer_upload_bytes{0};
 inline std::atomic<int> gpu_thread_clock{-1}; ///< clockid_t of the GPU command thread
+inline std::atomic<int> main_thread_clock{-1}; ///< SDL CPU clock
 inline std::atomic<int> draw_thread_clock{-1}; ///< clockid_t of the draw recording thread
 inline std::atomic<std::uint64_t> draws{0}, dispatches{0}, submissions{0};
 /// g2-arm64: device memory bound into the buffer arenas (guest memory mirrored for the GPU; never

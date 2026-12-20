@@ -1717,7 +1717,25 @@ int main(int argc, char **argv) {
                         : (uintptr_t)image + relocs[i].value;
         if (relocs[i].kind) {
             uintptr_t resolved = runtime_resolve(names[relocs[i].value], relocs[i].kind == 2);
-            if (resolved && relocs[i].kind == 1) value = guest_host_function((const void *)resolved, runtime_import_name(names[relocs[i].value]), GUEST_ABI_SYSV);
+            if (resolved && relocs[i].kind == 1) {
+                const void *fn=(const void *)resolved;
+#if defined(ER_BBR) && defined(__aarch64__)
+                // The runtime owns the function identities. Select the bridge once,
+                // while resolving SysV imports, before entering translated code.
+                extern int runtime_libc_register_args(const void *);
+                extern int runtime_mutex_register_args(const void *);
+                extern int runtime_sema_register_args(const void *);
+                extern int runtime_clock_register_args(const void *);
+                extern int runtime_thread_register_args(const void *);
+                extern uintptr_t guest_cpu_host_function_words(void *);
+                if (runtime_libc_register_args(fn) || runtime_mutex_register_args(fn) ||
+                    runtime_sema_register_args(fn) ||
+                    runtime_clock_register_args(fn) || runtime_thread_register_args(fn))
+                    value = guest_cpu_host_function_words((void *)resolved);
+                else
+#endif
+                    value = guest_host_function(fn,runtime_import_name(names[relocs[i].value]),GUEST_ABI_SYSV);
+            }
             else if (resolved) value = resolved + relocs[i].addend;
             else if (native_libc && bindings[relocs[i].value]) {
                 uint64_t address=bindings[relocs[i].value];

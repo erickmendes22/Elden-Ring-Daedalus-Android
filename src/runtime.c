@@ -221,6 +221,13 @@ static ABI __attribute__((noreturn)) void guest_libc_exit(int status) {
     runtime_report();
     exit(status);
 }
+#if defined(ER_BBR) && defined(__aarch64__)
+int runtime_libc_register_args(const void *fn) {
+    return fn==(const void *)guest_memset || fn==(const void *)guest_memcpy ||
+           fn==(const void *)guest_memmove || fn==(const void *)guest_memcmp ||
+           fn==(const void *)guest_strlen;
+}
+#endif
 uintptr_t runtime_resolve(const char *name, int is_data) {
     if (!(capabilities & 1)) return 0;
     if (is_data) {

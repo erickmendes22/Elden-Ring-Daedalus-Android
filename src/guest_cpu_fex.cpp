@@ -26,6 +26,7 @@ int runtime_fiber_describe(char* out, size_t size, uint64_t rsp);
 #include "Common/Config.h"
 #include "Common/HostFeatures.h"
 #include <FEXCore/Config/Config.h>
+#include "elden_fex_memory.h"
 #include <FEXCore/Core/Context.h>
 #include <FEXCore/Core/CoreState.h>
 #include <FEXCore/Core/SignalDelegator.h>
@@ -601,7 +602,7 @@ int guest_cpu_init(void) {
   FEX::Config::InitializeConfigs(FEX::Config::PortableInformation {});
   FEXCore::Config::Initialize();
   // g2-arm64: FEX's options from the environment, FEX_<OPTION>=value (on the G2 from the APK's
-  // env.txt), for experiments such as FEX_TSOENABLED=0 or FEX_MULTIBLOCK=0; the settings below
+  // env.txt), for experiments such as FEX_MULTIBLOCK=0; the settings below
   // override them. Without this layer FEX read no options at all here (only its defaults).
   FEXCore::Config::AddLayer(FEX::Config::CreateEnvironmentLayer(environ));
   for (char** e = environ; e && *e; ++e) {
@@ -619,6 +620,10 @@ int guest_cpu_init(void) {
     const char* scale = std::getenv("BB_TSC_SCALE");
     FEXCore::Config::Set(FEXCore::Config::CONFIG_SMALLTSCSCALE, scale && scale[0] == '1' ? "1" : "0");
   }
+  elden_fex_memory();
+  std::fprintf(stderr, "Guest CPU (FEX): TSO configured scalar=%d vector=%d memcpy=%d half=%d\n",
+      int(FEXCore::Config::Get_TSOENABLED()()), int(FEXCore::Config::Get_VECTORTSOENABLED()()),
+      int(FEXCore::Config::Get_MEMCPYSETTSOENABLED()()), int(FEXCore::Config::Get_HALFBARRIERTSOENABLED()()));
   g_features = FEX::FetchHostFeatures();
   g_context = FEXCore::Context::Context::CreateNewContext(g_features).release();
   if (!g_context) return -1;

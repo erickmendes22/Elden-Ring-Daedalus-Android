@@ -237,7 +237,14 @@ public class GameActivity extends SDLActivity {
                 Os.setenv("BB_FPS_LIMIT","60",true);
                 Os.unsetenv("BB_ELDEN_ADAPTIVE_AFFINITY");
                 Os.setenv("BB_ELDEN_SAVE_100", baseGame ? "1" : "0", true);
-                boolean waitSavings = getIntent().getStringExtra("er_aot_dir")!=null &&
+                final boolean nativeAot=getIntent().getStringExtra("er_aot_dir")!=null;
+                if (!nativeAot) {
+                    Os.setenv("FEX_TSOENABLED","0",true);
+                    Os.setenv("FEX_VECTORTSOENABLED","0",true);
+                    Os.setenv("FEX_MEMCPYSETTSOENABLED","0",true);
+                    Os.setenv("FEX_HALFBARRIERTSOENABLED","0",true);
+                }
+                boolean waitSavings = nativeAot &&
                     getSharedPreferences("launcher",0).getBoolean("er_aot_waits",true);
                 Os.setenv("BB_ER_AOT_WAITS",waitSavings?"1":"0",true);
                 Os.setenv("BB_ELDEN_PIPE_PARK",waitSavings?"1":"0",true);
@@ -288,6 +295,9 @@ public class GameActivity extends SDLActivity {
                        !new File(work,"boot-linked.bin").isFile())
                         throw new IllegalStateException("Invalid native AOT cache");
                     LogExport.note(this,"AOT ARM64 profile="+AotCommand.level(!"o1".equals(work.getName()))+"\n");
+                    String memoryProfile=getIntent().getStringExtra("er_aot_memory");
+                    if(memoryProfile!=null && memoryProfile.equals(AotCommand.memoryProfile(memoryProfile)))
+                        LogExport.note(this,memoryProfile+"\n");
                     Os.setenv("BB_AOT",new File(work,"libeldenaot.so").getPath(),true);
                     Os.setenv("BB_AOT_MISS_LOG",new File(work,"misses.txt").getPath(),true);
                     bootArgs.set(0,new File(work,"boot-linked.bin").getPath());

@@ -14,6 +14,12 @@ public class TestEldenAotCommands {
         for(String key:keys)if(args.contains(key))throw new AssertionError(key+" in "+args);
     }
     public static void main(String[] args){
+        String valid = "ER memory tso=0 ordered=0/0 ordinary=123/456";
+        if (!valid.equals(AotCommand.memoryProfile("report\n"+valid+"\r\nend"))) throw new AssertionError(valid);
+        for (String bad : List.of("", "no traps", valid.replace("tso=0","tso=1"),
+                valid.replace("0/0","1/0"), valid.replace("0/0","0/1"),
+                valid.replace("123","0"), valid+"\n"+valid, valid+"\nER memory tso=1"))
+            if (AotCommand.memoryProfile(bad)!=null) throw new AssertionError(bad);
         Path game=Path.of("/storage/emulated/0/CUSA18723"),root=Path.of("/private/cache with spaces");
         for(boolean optimized:new boolean[]{false,true}){
             Path work=AotCommand.directory(root,optimized);
@@ -30,7 +36,7 @@ public class TestEldenAotCommands {
                 option(call,"--extra-entries",work.resolve("required-entries.txt"));
                 if(!call.containsAll(List.of("--check-entries","0x10,0x1000","--target","aarch64",
                         "--resume-entries",optimized?"-O2":"-O1")))throw new AssertionError(call);
-                forbid(call,"-O0",optimized?"-O1":"-O2");
+                forbid(call,"--tso","-O0",optimized?"-O1":"-O2");
                 if(optimized&&!call.containsAll(List.of("--jobs","2","--shards","64")))throw new AssertionError(call);
                 if(!optimized){
                     forbid(call,"--jobs");

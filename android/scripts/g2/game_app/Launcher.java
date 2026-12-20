@@ -1906,7 +1906,7 @@ public class Launcher extends Activity {
                     new android.app.AlertDialog.Builder(this).setTitle("AOT ARM64")
                         .setMessage(reason+"\n"+er("Disable AOT to use FEX.","Desative o AOT para usar o FEX."))
                         .setPositiveButton(android.R.string.ok,null).show();
-                } else if(hasWindowFocus()||!isStoppedForAot) openRuntime(result);
+                } else if(hasWindowFocus()||!isStoppedForAot) openRuntime(result,job.memoryProfile);
                 else status(er("AOT ready. Tap Play.","AOT pronto. Toque em Jogar."));
             });
         },"EldenAot").start();
@@ -1914,9 +1914,11 @@ public class Launcher extends Activity {
     private boolean isStoppedForAot;
     @Override protected void onStop(){isStoppedForAot=true;super.onStop();}
     @Override protected void onStart(){super.onStart();isStoppedForAot=false;}
-    private void openRuntime(File work) {
+    private void openRuntime(File work) { openRuntime(work,null); }
+    private void openRuntime(File work,String memoryProfile) {
         Intent i = new Intent(this, GameActivity.class);
         if(work!=null)i.putExtra("er_aot_dir",work.getAbsolutePath());
+        if(memoryProfile!=null)i.putExtra("er_aot_memory",memoryProfile);
         if (!eldenRingApp()) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         startActivity(i);
         finish();

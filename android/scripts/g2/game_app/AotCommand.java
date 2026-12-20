@@ -18,6 +18,18 @@ final class AotCommand {
 
     static String level(boolean useO2) { return useO2 ? "-O2" : "-O1"; }
 
+    static String memoryProfile(String stats) {
+        String result = null;
+        for (String line : stats.split("\n")) {
+            line = line.trim();
+            if (!line.startsWith("ER memory")) continue;
+            if (result!=null || !line.matches("ER memory tso=0 ordered=0/0 ordinary=[1-9][0-9]*/[1-9][0-9]*"))
+                return null;
+            result=line;
+        }
+        return result;
+    }
+
     static boolean matchesProfile(Path work, String stats) {
         boolean useO2 = !"o1".equals(work.getFileName().toString());
         return stats.contains("compile summary (aarch64, "+level(useO2)+",");
