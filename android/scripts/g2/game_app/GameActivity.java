@@ -251,16 +251,24 @@ public class GameActivity extends SDLActivity {
                 // first flush can consume the only feed before the main G-buffer.
                 Os.setenv("BB_ELDEN_EMPTY239",baseGame?"0":"1",true);
                 Os.setenv("BB_ELDEN_FAULT239",baseGame?"0":"1",true);
+                final String driverDir = System.getenv("BB_VK_DRIVER_DIR");
+                final boolean bundled18 = driverDir != null &&
+                    new File(driverDir).getName().equals("Turnip_V41_Elden_Ring_ER18_A7XX");
                 boolean instances239 = baseGame && !diagnostics &&
-                    getSharedPreferences("launcher",0).getBoolean("er_instances239",false);
+                    getSharedPreferences("launcher",0).getBoolean("er_instances239",bundled18);
                 Os.setenv("BB_ELDEN_INSTANCE239",instances239?"1":"0",true);
+                Os.setenv("BB_ELDEN_CLOSED014",diagnostics?"0":"1",true);
+                if (!baseGame || diagnostics)
+                    Os.setenv("BB_ELDEN_CADENCE540","0",true);
+                Os.setenv("BB_ELDEN_STORE014",diagnostics?"0":"1",true);
+                Os.setenv("BB_ELDEN_COPY014",instances239?"1":"0",true);
                 // Ignore retired preferences and any stale per-game environment.
                 Os.setenv("BB_ELDEN_PROFILE221","0",true);
                 Os.setenv("BB_ELDEN_NATIVE_READ223","0",true);
-                Os.setenv("BB_ELDEN_INLINE_SIGNALS","0",true);
+                Os.setenv("BB_ELDEN_INLINE_SIGNALS",diagnostics?"0":"1",true);
                 Os.setenv("BB_ELDEN_PENDING223","0",true);
                 Os.setenv("BB_ELDEN_GEOMETRY211","0",true);
-                LogExport.note(this, "ER241 empty239=" + !baseGame + " FEX cpuBase=0.2.33 nativeReads=false pending=false inlineSignals=false pipePark=false\n");
+                LogExport.note(this, "ER241 empty239=" + !baseGame + " FEX cpuBase=0.2.33 nativeReads=false pending=false inlineSignals=" + !diagnostics + " pipePark=false\n");
                 Os.setenv("BB_ELDEN_VRS","0",true);
                 Os.setenv("BB_ELDEN_VRS_CUTOUT","0",true);
                 Os.setenv("BB_FRAME_GEN", "off", true);

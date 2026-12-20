@@ -813,7 +813,7 @@ public class Launcher extends Activity {
                 more.setText(AppLanguage.text("Advanced")+(expand?"  −":"  +"));
             });
             helpCard.addView(advanced);
-            check(advanced, er("1.00 instance copies (experimental)", "Cópias de instâncias da 1.00 (experimental)"), "er_instances239", false);
+            check(advanced, er("1.00 instance copies (experimental)", "Cópias de instâncias da 1.00 (experimental)"), "er_instances239", useER18() && !driver().equals("er16-force") && !driver().startsWith("pkg:"));
             check(advanced, "CPU and submission timings (diagnostics)", "er_timing239", false);
             check(advanced, er("Detailed GPU A/B comparison", "Comparação A/B detalhada da GPU"), "er_pair_timings", false);
             button(advanced, "Export GPU capture", v -> LogExport.pickCapture(this));
@@ -1747,6 +1747,8 @@ public class Launcher extends Activity {
             else env[i]+="-BB_RENDER_RES\n-BB_OUTPUT_RES\n";
             if(upscale>0 && made==null)env[i]+="BB_UPSCALER=none\n";
             if (elden) {
+                env[i] += preset != null && width == 960 && height == 540
+                        ? "BB_ELDEN_CADENCE540=1\n" : "BB_ELDEN_CADENCE540=0\n";
                 env[i] += preset != null && width == 1280 && height == 720
                         ? "BB_ELDEN_PRESENT_720=1\n" : "-BB_ELDEN_PRESENT_720\n";
                 boolean profile = prefs.getBoolean("er_timing239",false) ||

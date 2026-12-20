@@ -47,6 +47,28 @@ constexpr bool ProbeSecond(unsigned draws, unsigned first, unsigned next, bool c
 }
 constexpr bool FeedSecond(std::uint64_t pending) { return pending == 0; }
 
+// Bound extra semaphore queries and preserve the original first submission.
+// Require a long geometry phase in the previous submission, no outstanding work and a closed pass.
+struct GeometryDelivery {
+    unsigned previous{}, last{}, next{}, sent{};
+    void Begin(unsigned draws) {
+        previous=draws;
+        last=next=sent=0;
+    }
+    bool Probe(unsigned draws,unsigned first,bool closed) {
+        if (!closed || previous<512 || sent>=2 || draws<next ||
+            draws>previous-64 || draws<(sent ? last : first)+128) return false;
+        next=draws+32;
+        return true;
+    }
+    bool Commit(unsigned draws, std::uint64_t pending) {
+        if (pending || sent>=2) return false;
+        ++sent;
+        last=draws;
+        return true;
+    }
+};
+
 // Scanner-only allocation, published by Submission::scanned release. The
 // completed submission still needs its register delta, but not draw payloads.
 template<class Draw>

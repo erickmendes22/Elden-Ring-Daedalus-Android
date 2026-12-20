@@ -197,8 +197,12 @@ void Scheduler::BeginRendering(const RenderState& new_state, vk::Image depth_tar
             return;
         }
         const auto& sc = dynamic_state.scissors.front();
+        pass_bounds->Track(dynamic_state.color_write_masks,new_state.num_color_attachments);
+        const bool gbuffer = new_state.num_color_attachments >= 3;
+        if (gbuffer)
+            pass_bounds->ObserveWrites(dynamic_state, vk::StencilOp::eKeep);
         if (!pass_bounds->Include(sc.offset.x, sc.offset.y, sc.extent.width, sc.extent.height,
-                                  new_state.width, new_state.height, dynamic_state.stencil_test_enabled))
+                                  new_state.width, new_state.height, !gbuffer && dynamic_state.stencil_test_enabled))
             pass_bounds = nullptr;
     };
     if (is_rendering && render_state == new_state) {
@@ -316,13 +320,24 @@ void Scheduler::BeginRendering(const RenderState& new_state, vk::Image depth_tar
         pass_bounds = new (AllocateRecordData(sizeof(Plan), alignof(Plan))) Plan{};
         include_draw();
     }
-    auto begin_pass = [info = rendering_info, color_attachments, depth_attachment,
+    auto begin_pass = [info = rendering_info, color_attachments, depth_attachment = depth_attachment,
             stencil_attachment = stencil_attachment, plan = pass_bounds](vk::CommandBuffer cmdbuf) mutable {
         if (plan && plan->sealed) {
             if (plan->partial) {
                 info.renderArea = vk::Rect2D{
                     .offset = {s32(plan->x0), s32(plan->y0)},
                     .extent = {plan->x1-plan->x0, plan->y1-plan->y0}};
+            }
+            if (info.colorAttachmentCount >= 3 && info.pDepthAttachment && !plan->depth_writes)
+                depth_attachment.storeOp = vk::AttachmentStoreOp::eNone;
+            static const bool skip = EldenCandidate::Standalone("BB_ELDEN_STORE014");
+            if (skip) {
+                for (u32 i=0; i<info.colorAttachmentCount; ++i) {
+                    auto& target=color_attachments[i];
+                    if (!plan->Keep(i) && target.loadOp==vk::AttachmentLoadOp::eLoad &&
+                        target.imageView && !target.resolveImageView)
+                        target.storeOp=vk::AttachmentStoreOp::eNone;
+                }
             }
             if (info.pStencilAttachment && !plan->stencil)
                 stencil_attachment.storeOp = vk::AttachmentStoreOp::eNone;
@@ -413,6 +428,30 @@ void Scheduler::EndRendering(BbStats::RenderBreak reason) {
         stream.elided+=first;
         for (unsigned i=first; i<n; ++i) {
             const auto& job=stream.entries[i];
+            // The eligibility gate already checks the kernel fingerprint, immutable
+            // snapshot, no push offsets, 45x64 shape and full, independent buffers.
+            // Restrict to one final restore. Keep both execution and memory scopes.
+            static const bool direct_copy = EldenCandidate::Standalone("BB_ELDEN_COPY014");
+            if (direct_copy && EldenCandidate::Instance239() && first+1==n &&
+                job.source.buffer != job.destination.buffer &&
+                job.source.range == 11520 && job.destination.range == 11520 &&
+                !((job.source.offset | job.destination.offset) & 3)) {
+                Record([src=job.source, dst=job.destination](vk::CommandBuffer cmd) {
+                    using S=vk::PipelineStageFlagBits2;
+                    using A=vk::AccessFlagBits2;
+                    const vk::MemoryBarrier2 before{
+                        .srcStageMask=S::eAllCommands, .srcAccessMask=A::eMemoryWrite,
+                        .dstStageMask=S::eCopy, .dstAccessMask=A::eTransferRead|A::eTransferWrite};
+                    cmd.pipelineBarrier2(vk::DependencyInfo{.memoryBarrierCount=1,.pMemoryBarriers=&before});
+                    const vk::BufferCopy region{.srcOffset=src.offset,.dstOffset=dst.offset,.size=11520};
+                    cmd.copyBuffer(src.buffer,dst.buffer,1u,&region);
+                    const vk::MemoryBarrier2 after{
+                        .srcStageMask=S::eCopy,.srcAccessMask=A::eTransferWrite,
+                        .dstStageMask=S::eAllCommands,.dstAccessMask=A::eMemoryRead|A::eMemoryWrite};
+                    cmd.pipelineBarrier2(vk::DependencyInfo{.memoryBarrierCount=1,.pMemoryBarriers=&after});
+                });
+                continue;
+            }
             Record([job, last=i+1==n](vk::CommandBuffer cmd) {
                 using S=vk::PipelineStageFlagBits2;
                 using A=vk::AccessFlagBits2;

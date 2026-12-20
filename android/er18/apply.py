@@ -48,3 +48,34 @@ edit("package.py",'    assert z.testzip() is None\n    assert set(z.namelist())'
 (root/"er18_gmem.py").write_text("from pathlib import Path\nimport textwrap\np=Path('src/freedreno/vulkan/tu_pass.cc')\ns=p.read_text()\na=s.index('   for (enum tu_gmem_layout layout =',s.index('tu_render_pass_gmem_config('))\nb=s.index('      /* log2(gmem_align',a)\nc=s.index('      /* TODO: this algorithm',b)\nassert s[a:c].count('cpp_total')==3\n# Attachment lifetimes, alignments and bytes per pixel are invariant.\n# The CCU layout has a separate budget and must still assign its own offsets.\nplan=textwrap.indent(textwrap.dedent(s[b:c]),'   ').replace('cpp_total','plan_cpp')\ns=s[:a]+'   // ER18: construct the attachment plan once for both CCU layouts.\\n'+plan+s[a:b]+'      uint32_t cpp_total = plan_cpp;\\n'+s[c:]\np.write_text(s)\n")
 hook = '    git apply "$BOOST_ROOT/er16-tiling.patch"'
 edit("build.sh", hook, hook + '\n    python3 -B "$BOOST_ROOT/er18_gmem.py"')
+
+# ER18 only. Reuse the vertex pass and cache-key bit from the pinned compiler.
+# Mirror the complete single-sample gate without enabling A8xx fragment paths.
+(root / "er18_vertex.py").write_text('''from pathlib import Path
+p = Path("src/freedreno/vulkan/tu_pipeline.cc")
+s = p.read_text()
+start = "      if (builder->device->physical_device->info->chip == 8 &&"
+stop = "         fs.er6_single = true;"
+if s.count(start) != 1 or s.count(stop) != 1:
+    raise ValueError("unexpected ER18 pipeline guard")
+a = s.index(start)
+b = s.index(stop, a)
+guard = s[a:b].replace("->chip == 8 &&", "->chip == 7 && chip_id == 0x43051401 &&")
+if "vk_render_pass_state_has_attachment_info" not in guard or "VK_SAMPLE_COUNT_1_BIT" not in guard:
+    raise ValueError("incomplete ER18 pipeline guard")
+vertex = """         const unsigned n = g.rp->color_attachment_count;
+         const bool shadow = n == 0 &&
+            g.rp->depth_attachment_format == VK_FORMAT_D16_UNORM;
+         const bool geometry = n >= 3 && n <= 8 && g.cal &&
+            !BITSET_TEST(g.dynamic, MESA_VK_DYNAMIC_COLOR_ATTACHMENT_MAP) &&
+            vk_color_attachment_location_state_is_identity(g.cal);
+         keys[MESA_SHADER_VERTEX].er11_vertex_opt =
+            (shadow || geometry) && stage_infos[MESA_SHADER_VERTEX] &&
+            !stage_infos[MESA_SHADER_TESS_CTRL] &&
+            !stage_infos[MESA_SHADER_TESS_EVAL] &&
+            !stage_infos[MESA_SHADER_GEOMETRY];
+      }
+"""
+p.write_text(s[:a] + guard + vertex + s[a:])
+''')
+edit("build.sh", hook, hook + '\n    python3 -B "$BOOST_ROOT/er18_vertex.py"')

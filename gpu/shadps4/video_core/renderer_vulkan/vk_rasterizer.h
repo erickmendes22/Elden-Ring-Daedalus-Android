@@ -4,6 +4,8 @@
 #pragma once
 #include "er223_pending.h"
 #include "elden_scalar_writes.h"
+#include "elden_closed014.h"
+#include "elden_cadence.h"
 #include "elden_instance_range.h"
 #include <chrono>
 
@@ -576,6 +578,9 @@ private:
     bool elden_submitted = false, elden_advance = false;
     u32 elden_first_feed = 0, elden_second_probe = 384;
     bool elden_refed = false;
+    EldenCpu::GeometryDelivery geometry_delivery;
+    EldenCpu::Cadence cadence;
+    Er014::Closed closed014;
     std::atomic<unsigned> elden_early_feeds{};
     std::atomic<unsigned> feed_total{}, feed_draws{}, feed_draining{}, feed_open{}, feed_second{};
     const AmdGpu::Regs* stage_regs = nullptr;
