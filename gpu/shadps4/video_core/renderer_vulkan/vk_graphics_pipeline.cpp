@@ -8,6 +8,8 @@
 #include <boost/container/small_vector.hpp>
 
 #include "bbport_settings.h"
+#include "elden_native_scene.h"
+#include "elden_ts.h"
 #include "common/assert.h"
 #include "shader_recompiler/backend/spirv/emit_spirv_discard_frag.h"
 #include "shader_recompiler/backend/spirv/emit_spirv_quad_rect.h"
@@ -797,6 +799,82 @@ GraphicsPipeline::GraphicsPipeline(
         return;
     }
     uses_elden_vrs=use_vrs;
+    // Single-target alpha or a known D16 atlas shader. No guest key
+    // mutations. Both cold and preloaded pipelines retain the full-rate handle.
+    const auto* ts_vs = infos[u32(Shader::SwStage::Vertex)];
+    if (const auto mask = instance.EldenPassRates(); mask && elden && fragment && ts_vs &&
+        !sdata.omit_elden_fragment && key.num_samples == 1 && !key.motion_vectors &&
+        sdata.multisampling.rasterizationSamples == vk::SampleCountFlagBits::e1 &&
+        !sdata.multisampling.alphaToCoverageEnable && !color_blending.logicOpEnable &&
+        Shader::FragmentEffectsFree(*fragment, true)) {
+        const auto vs = ts_vs->pgm_hash;
+        const auto fs = fragment->pgm_hash;
+        const auto count = key.num_color_attachments;
+        const auto& blend = key.blend_controls[0];
+        const bool matched = EldenTS::Match(fs, vs, count, u32(key.color_buffers[0].data_format),
+                                            u32(blend.color_src_factor), u32(blend.color_dst_factor));
+        // This offscreen blend is also seen without a depth buffer. Do not
+        // extend that exception to other no-depth pipelines such as the HUD.
+        const bool offscreen = fs == 0xf839c1c7u && vs == 0x9a268cc4u &&
+            pipeline_rendering_ci.depthAttachmentFormat == vk::Format::eUndefined &&
+            pipeline_rendering_ci.stencilAttachmentFormat == vk::Format::eUndefined;
+        const bool shadow = matched && (mask & 2) && count == 0 &&
+            pipeline_rendering_ci.depthAttachmentFormat == vk::Format::eD16Unorm;
+        const bool alpha = matched && (mask & 1) && EldenTS::Alpha(count, u32(blend.color_src_factor),
+                u32(blend.color_dst_factor)) && key.mrt_mask == 1 && attachments[0].blendEnable &&
+            (offscreen || pipeline_rendering_ci.depthAttachmentFormat == vk::Format::eD32SfloatS8Uint) &&
+            EldenTS::EligibleCode(words_for(vk::ShaderStageFlagBits::eFragment));
+        if (alpha || shadow) {
+            const auto code = EldenTS::Lower(words_for(vk::ShaderStageFlagBits::eFragment));
+            auto ps = std::ranges::find(shader_stages, vk::ShaderStageFlagBits::eFragment,
+                                        &vk::PipelineShaderStageCreateInfo::stage);
+            if (!code.empty() && ps != shader_stages.end()) {
+                auto [status, module] = device.createShaderModuleUnique(
+                    vk::ShaderModuleCreateInfo{.codeSize=code.size()*sizeof(u32), .pCode=code.data()});
+                if (status == vk::Result::eErrorDeviceLost) Check(status);
+                if (status == vk::Result::eSuccess) {
+                    auto info = pipeline_info;
+                    auto samples = sdata.multisampling;
+                    samples.sampleShadingEnable = false;
+                    info.pMultisampleState = &samples;
+                    auto rate = vrs_state;
+                    rate.fragmentSize = instance.PassExtent();
+                    info.pNext = &rate;
+                    const auto saved = std::exchange(ps->module, *module);
+                    auto result = device.createGraphicsPipelineUnique(pipeline_cache, info);
+                    ps->module = saved;
+                    if (result.result == vk::Result::eErrorDeviceLost) Check(result.result);
+                    if (result.result == vk::Result::eSuccess) coarse_pass = std::move(result.value);
+                }
+            }
+        }
+    }
+    // A draw can cross OnFrameStart while queued. Keep the generic pipeline
+    // and choose by the final push constants on the recording side.
+    if (elden && fragment && !use_vrs && !sdata.omit_elden_fragment &&
+        NativeScene::Target(u32(fragment->pgm_hash)) &&
+        (instance.GetModelName() == "Turnip Adreno (TM) 750" ||
+         instance.GetModelName() == "Turnip Adreno (TM) 830")) {
+        auto ps = std::ranges::find(shader_stages, vk::ShaderStageFlagBits::eFragment,
+                                    &vk::PipelineShaderStageCreateInfo::stage);
+        if (ps != shader_stages.end()) {
+            const auto code = NativeScene::Fold(words_for(vk::ShaderStageFlagBits::eFragment));
+            if (!code.empty()) {
+                const vk::ShaderModuleCreateInfo ci{
+                    .codeSize = code.size() * sizeof(u32), .pCode = code.data()};
+                auto [status, module] = device.createShaderModuleUnique(ci);
+                if (status == vk::Result::eErrorDeviceLost) Check(status);
+                if (status == vk::Result::eSuccess) {
+                    const auto original = std::exchange(ps->module, *module);
+                    auto result = device.createGraphicsPipelineUnique(pipeline_cache, pipeline_info);
+                    ps->module = original;
+                    if (result.result == vk::Result::eErrorDeviceLost) Check(result.result);
+                    if (result.result == vk::Result::eSuccess)
+                        native_scene = std::move(result.value);
+                }
+            }
+        }
+    }
     pipeline = std::move(pipe);
     CreatePushTemplate(descriptor_bindings);
     SetObjectName(device, *pipeline_layout, "Graphics PipelineLayout {}", debug_str);

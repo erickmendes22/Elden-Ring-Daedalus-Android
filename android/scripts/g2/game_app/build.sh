@@ -51,7 +51,7 @@ V2=${V2%.*}
 VERSION_CODE=$((V1 * 10000 + V2 * 100 + V3))
 [ "$PUBLIC" = 1 ] && VERSION_CODE=$((100000 + VERSION_CODE))
 # New Elden Ring release series must update existing 100241 installations.
-if [ "$ELDEN_RING" = 1 ] && [ "$PUBLIC" = 1 ]; then VERSION_CODE=$((VERSION_CODE + 10000)); fi
+if [ "$ELDEN_RING" = 1 ] && [ "$PUBLIC" = 1 ]; then VERSION_CODE=$((VERSION_CODE + 11000)); fi
 LINK_EXTRA=(--version-name "$VERSION" --version-code "$VERSION_CODE" --replace-version)
 if [ "$PUBLIC" = 1 ]; then
     MANIFEST=$HERE/AndroidManifest-public.xml

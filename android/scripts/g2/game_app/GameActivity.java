@@ -258,6 +258,8 @@ public class GameActivity extends SDLActivity {
                 LogExport.note(this, "ER241 empty239=" + !baseGame + " FEX cpuBase=0.2.33 nativeReads=false pending=false inlineSignals=false pipePark=false\n");
                 Os.setenv("BB_ELDEN_VRS","0",true);
                 Os.setenv("BB_ELDEN_VRS_CUTOUT","0",true);
+                int vrsRate = getSharedPreferences("launcher",0).getInt("er_vrs_rate",0);
+                Os.setenv("BB_ELDEN_VRS_TS", vrsRate == 1 ? "21" : vrsRate == 2 ? "22" : "0", true);
                 Os.setenv("BB_FRAME_GEN", "off", true);
                 Os.setenv("BB_UPSCALER", "off", true);
                 Os.setenv("BB_OBJECT_MOTION", "0", true);

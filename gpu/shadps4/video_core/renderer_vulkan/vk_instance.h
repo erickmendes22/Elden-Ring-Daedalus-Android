@@ -525,7 +525,11 @@ public:
     }
 
     bool IsEldenVrsEnabled() const {
-        return elden_vrs;
+        return elden_vrs && !ts_mask;
+    }
+    vk::Extent2D PassExtent() const { return ts_extent; }
+    unsigned EldenPassRates() const {
+        return elden_vrs ? ts_mask : 0;
     }
 
     /// Returns whether VK_EXT_image_view_min_lod is supported.
@@ -633,6 +637,8 @@ private:
     bool compute_shader_derivatives{};
     bool mixed_float_dot_product{}; // bbport: VK_VALVE_shader_mixed_float_dot_product (FSR 4.1.1)
     bool elden_vrs{};
+    vk::Extent2D ts_extent{1,1};
+    unsigned ts_mask{};
     bool supports_memory_budget{};
     bool supports_block_texel_view{};
     u64 total_memory_budget{};

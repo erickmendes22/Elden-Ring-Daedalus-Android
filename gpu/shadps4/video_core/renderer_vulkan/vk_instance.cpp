@@ -410,8 +410,11 @@ bool Instance::CreateDevice() {
                  image_2d_view_of_3d_features.sampler2DViewOf3D);
     }
     image_view_min_lod = add_extension(VK_EXT_IMAGE_VIEW_MIN_LOD_EXTENSION_NAME);
-    if (const char* env = std::getenv("BB_ELDEN_VRS");
-        BbSettings::Get().elden_ring && env && env[0] == '1') {
+    if (const char* env = std::getenv("BB_ELDEN_VRS_TS");
+        BbSettings::Get().elden_ring && env && env[0] == '2' &&
+        (env[1] == '1' || env[1] == '2') && !env[2]) {
+        const vk::Extent2D requested{2u, unsigned(env[1] - '0')};
+        ts_mask = 3;
         if (std::ranges::find(available_extensions, VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME) !=
                 available_extensions.end() &&
             VULKAN_HPP_DEFAULT_DISPATCHER.vkGetPhysicalDeviceFragmentShadingRatesKHR) {
@@ -420,17 +423,20 @@ bool Instance::CreateDevice() {
             if (rate_features.get<vk::PhysicalDeviceFragmentShadingRateFeaturesKHR>()
                     .pipelineFragmentShadingRate) {
                 const auto [result, rates] = physical_device.getFragmentShadingRatesKHR();
-                elden_vrs = result == vk::Result::eSuccess &&
-                    std::ranges::any_of(rates, [](const auto& rate) {
-                        return rate.fragmentSize.width == 2 && rate.fragmentSize.height == 2 &&
+                if (result == vk::Result::eSuccess &&
+                    std::ranges::any_of(rates, [requested](const auto& rate) {
+                        return rate.fragmentSize == requested &&
                                bool(rate.sampleCounts & vk::SampleCountFlagBits::e1);
-                    });
+                    })) {
+                    ts_extent = requested;
+                    elden_vrs = true;
+                }
             }
         }
         if (elden_vrs) {
             add_extension(VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME);
         }
-        std::printf("Elden VRS 2x2: %s\n", elden_vrs ? "available for opaque G-buffer" :
+        std::printf("Elden VRS %ux%u: %s\n", requested.width, requested.height, elden_vrs ? "transparency and shadow atlas" :
                                                         "unsupported by active Vulkan driver");
     }
     supports_memory_budget = add_extension(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);

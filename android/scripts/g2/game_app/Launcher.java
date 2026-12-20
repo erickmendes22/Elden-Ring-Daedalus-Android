@@ -573,6 +573,23 @@ public class Launcher extends Activity {
                     choose.setText(er("Resolution","Resolução")+"  ·  "+labels[n]);
                     dialog.dismiss();
                 }).setNegativeButton(AppLanguage.text("Cancel"),null).show());
+            final String[] rates = {er("Off","Desligado"), "2×1", "2×2"};
+            final String rateTitle = er("VRS · Transparency and shadows", "VRS · Transparências e sombras");
+            final int selectedRate = prefs.getInt("er_vrs_rate", 0);
+            Button rateButton = button(options, rateTitle + "  ·  " +
+                    rates[selectedRate == 1 || selectedRate == 2 ? selectedRate : 0], null);
+            rateButton.setOnClickListener(v -> {
+                int currentRate = prefs.getInt("er_vrs_rate", 0);
+                new ExpeditionDialog(this).setTitle(rateTitle)
+                    .setSingleChoiceItems(rates, currentRate == 1 || currentRate == 2 ? currentRate : 0,
+                        (dialog,n) -> {
+                            prefs.edit().putInt("er_vrs_rate", n).apply();
+                            rateButton.setText(rateTitle + "  ·  " + rates[n]);
+                            dialog.dismiss();
+                        }).setNegativeButton(AppLanguage.text("Cancel"),null).show();
+            });
+            note(options, er("2×2 can soften shadow edges. Unsupported rates use full quality.",
+                             "2×2 pode suavizar as bordas das sombras. Taxas sem suporte mantêm a qualidade integral."));
             check(options,"60 FPS","elden_patch_60fps",true);
             note(options,"Changes apply on the next game start.");
             LinearLayout effects=card(patches,er("IMAGE EFFECTS","EFEITOS DE IMAGEM"));
@@ -1735,8 +1752,7 @@ public class Launcher extends Activity {
             else env[i]+="-BB_RENDER_RES\n-BB_OUTPUT_RES\n";
             if(upscale>0 && made==null)env[i]+="BB_UPSCALER=none\n";
             if (elden) {
-                env[i] += preset != null && width == 1280 && height == 720
-                        ? "BB_ELDEN_PRESENT_720=1\n" : "-BB_ELDEN_PRESENT_720\n";
+                env[i] += "-BB_ELDEN_PRESENT_720\nBB_ELDEN_PRESENT_SIZE=" + width + "x" + height + "\n";
                 boolean profile = prefs.getBoolean("er_timing239",false) ||
                         prefs.getBoolean("er_pair_timings",false);
                 env[i] += profile

@@ -15,10 +15,22 @@ layout (push_constant) uniform params {
     uint quarter_turns; // clockwise rotation of the frame (the surface's pre-transform)
 } pc;
 
+layout(constant_id = 0) const uint pixel_mode = 0u;
+
 void main() {
     // The bottom two bits are the surface transform. Bit 2 is supplied
     // only for a 1:1, unscaled SDR snapshot. UV already excludes the bars.
     uint turns = pc.quarter_turns & 3u;
+    if (pixel_mode != 0u) {
+        // Mask out the packed far edge before applying the letterbox offset.
+        int edge = int(pc.quarter_turns >> 19u);
+        int offset = int((pc.quarter_turns >> 3u) & 65535u);
+        ivec2 p = ivec2(gl_FragCoord.yx) - ivec2(offset, 0);
+        if (turns == 1u) p.y = edge - p.y;
+        else p.x = edge - p.x;
+        color = vec4(texelFetch(frame_image, p, 0).rgb, 1.0);
+        return;
+    }
     if ((pc.quarter_turns & 4u) != 0u) {
         // Viewport width is exactly 720. Outer bars are in Y only.
         ivec2 p = ivec2(gl_FragCoord.yx) - ivec2(int(pc.quarter_turns >> 3u), 0);

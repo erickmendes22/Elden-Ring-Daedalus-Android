@@ -36,6 +36,7 @@ public:
         return instance_ptr && instance_ptr->sample_active.load(std::memory_order_relaxed)
             ? instance_ptr : nullptr;
     }
+    void ClassifyDraw(bool eligible);
     void CountDraw(bool geometry) {
         ++frame_work.draws;
         frame_work.geometry += geometry;
@@ -86,6 +87,11 @@ private:
     static inline GpuProfiler* instance_ptr = nullptr;
 
     vk::Device device;
+    bool ts_trial{};
+    unsigned classes{};
+    std::array<std::array<unsigned char, SliceQueries>, NumSlices> draw_types{};
+    double alpha_ms[2]{}, mixed_ms[2]{};
+    unsigned detail_count[2]{};
     Scheduler& scheduler;
     vk::UniqueQueryPool pool;
     double period_ns = 1.0;

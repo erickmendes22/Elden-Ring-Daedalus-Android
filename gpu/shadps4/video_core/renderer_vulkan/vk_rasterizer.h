@@ -189,6 +189,7 @@ public:
 
 private:
     void PrepareRenderState(const GraphicsPipeline* pipeline);
+    vk::Pipeline SelectSceneHandle(const GraphicsPipeline* pipeline);
     void CountEldenDrawWork(const GraphicsPipeline* pipeline);
     bool TryElideEldenDepthTestDraw(const GraphicsPipeline* pipeline);
     bool ShouldBindEldenGraphics(vk::Pipeline handle);

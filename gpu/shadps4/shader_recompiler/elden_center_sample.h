@@ -14,7 +14,7 @@ namespace Shader::EldenGraphics {
 // custom sample locations. Both interpolators then evaluate the pixel center.
 // Keep the original instructions (including demotes and coverage tests).
 inline std::vector<std::uint32_t> CenterSampleInterpolation(
-    std::span<const std::uint32_t> words) {
+    std::span<const std::uint32_t> words, bool accept_centered = false) {
     if (words.size() < 5 || words[0] != spv::MagicNumber) {
         return {};
     }
@@ -78,7 +78,7 @@ inline std::vector<std::uint32_t> CenterSampleInterpolation(
         }
         i += count;
     }
-    if (!fragment || !had_sample) return {};
+    if (!fragment || (!had_sample && !accept_centered)) return {};
     centered.insert(centered.end(), words.begin() + retained, words.end());
     return centered;
 }

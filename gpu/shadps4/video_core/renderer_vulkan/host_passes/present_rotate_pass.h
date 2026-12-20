@@ -25,6 +25,7 @@ public:
 
 private:
     vk::UniquePipeline pipeline{};
+    vk::UniquePipeline pixels{};
     vk::UniquePipelineLayout pipeline_layout{};
     vk::UniqueDescriptorSetLayout desc_set_layout{};
     vk::UniqueSampler sampler{};
