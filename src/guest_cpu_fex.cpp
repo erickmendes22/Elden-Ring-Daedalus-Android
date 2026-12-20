@@ -543,13 +543,18 @@ int guest_cpu_init(void) {
   FEX::Config::InitializeConfigs(FEX::Config::PortableInformation {});
   FEXCore::Config::Initialize();
   // g2-arm64: FEX's options from the environment, FEX_<OPTION>=value (on the G2 from the APK's
-  // env.txt), for experiments such as FEX_TSOENABLED=0 or FEX_MULTIBLOCK=0; the settings below
+  // env.txt), for experiments such as FEX_MULTIBLOCK=0; the settings below
   // override them. Without this layer FEX read no options at all here (only its defaults).
   FEXCore::Config::AddLayer(FEX::Config::CreateEnvironmentLayer(environ));
   for (char** e = environ; e && *e; ++e) {
     if (std::strncmp(*e, "FEX_", 4) == 0) std::fprintf(stderr, "Guest CPU (FEX): option %s\n", *e);
   }
   FEXCore::Config::Load();
+#ifdef __ANDROID__
+  if (std::getenv("BB_ELDEN_SAVE_100")) {
+    FEXCore::Config::Set(FEXCore::Config::CONFIG_TSOENABLED, "0");
+  }
+#endif
   FEXCore::Config::Set(FEXCore::Config::CONFIG_IS64BIT_MODE, "1");
   FEXCore::Config::Set(FEXCore::Config::CONFIG_DISABLETELEMETRY, "1");
   // rdtsc in translated code reads the bare virtual counter, as sceKernelReadTsc does, so that

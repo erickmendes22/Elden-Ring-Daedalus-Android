@@ -124,7 +124,6 @@ public class Launcher extends Activity {
     private RadioGroup fpsLimit;
     private RadioGroup touchPad;
     private CheckBox showFps, uncapped;
-    private CheckBox disableTsoOnce;
     private LinearLayout driverList;
     private RadioGroup drivers;
     private volatile boolean busy;
@@ -575,17 +574,6 @@ public class Launcher extends Activity {
                     dialog.dismiss();
                 }).setNegativeButton(AppLanguage.text("Cancel"),null).show());
             check(options,"60 FPS","elden_patch_60fps",true);
-            disableTsoOnce = new CheckBox(this);
-            disableTsoOnce.setSaveEnabled(false);
-            disableTsoOnce.setChecked(false);
-            disableTsoOnce.setText(er("Disable FEX TSO for one launch (experimental)",
-                    "Desativar TSO do FEX por uma inicialização (experimental)"));
-            disableTsoOnce.setMinHeight(dp(48));
-            disableTsoOnce.setTextSize(15);
-            disableTsoOnce.setPadding(dp(8),dp(5),0,dp(5));
-            options.addView(disableTsoOnce);
-            note(options, er("May cause freezes or incorrect data. Back up your saves before testing.",
-                    "Pode causar travamentos ou erros nos dados. Faça backup dos saves antes de testar."));
             note(options,"Changes apply on the next game start.");
             LinearLayout effects=card(patches,er("IMAGE EFFECTS","EFEITOS DE IMAGEM"));
             erPatch(effects,PatchRecipe.EldenEffect.DOF,"Desativar profundidade de campo");
@@ -1829,7 +1817,7 @@ public class Launcher extends Activity {
             e.append("BB_ELDEN_PREP214=1\nBB_ELDEN_SDR214=1\nBB_ELDEN_COMMAND_CLUSTER=1\n");
             // Fixed settings ignore stale preferences from 0.2.10.
             e.append("BB_ELDEN_FAST_SETS=1\nBB_ELDEN_RESIDENT210=1\nBB_ELDEN_MATERIAL_POOL=1\n");
-            e.append("BB_ELDEN_SECOND_CLOSED_FEED=0\nBB_ELDEN_FEED_STORED=0\nBB_ELDEN_HUD210=1\n");
+            e.append("BB_ELDEN_PACED_FEED=1\nBB_ELDEN_SECOND_CLOSED_FEED=0\nBB_ELDEN_FEED_STORED=0\nBB_ELDEN_HUD210=1\n");
             e.append("BB_ELDEN_GEOMETRY211=0\n");
             e.append("BB_ELDEN_GPU211=0\n");
             e.append("BB_ELDEN_VRS=0\nBB_ELDEN_VRS_CUTOUT=0\n");
@@ -1853,10 +1841,6 @@ public class Launcher extends Activity {
         if (pad != null) iniPut("touch_pad", (String) pad.getTag());
         if (report.length() > 0) status(report.toString());
         Intent i = new Intent(this, GameActivity.class);
-        if (eldenRingApp() && disableTsoOnce != null && disableTsoOnce.isChecked()) {
-            i.putExtra(GameActivity.DISABLE_TSO_ONCE, true);
-            disableTsoOnce.setChecked(false);
-        }
         if (!eldenRingApp()) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         startActivity(i);
         finish();

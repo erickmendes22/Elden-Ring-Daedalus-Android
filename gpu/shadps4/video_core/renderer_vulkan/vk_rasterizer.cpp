@@ -1733,6 +1733,43 @@ void Rasterizer::RunDrawPacket(void* context, const u8* data, u32 size) {
         const auto* env = std::getenv("BB_ELDEN_SECOND_CLOSED_FEED");
         return !env || *env != '0';
     }();
+    // Queue only complete command buffers at naturally closed pass boundaries.
+    // Never recycle the ring or release a resource from the scheduling hint.
+    static const bool paced_feed_enabled = [] {
+        const auto* opt = std::getenv("BB_ELDEN_PACED_FEED");
+        return !opt || *opt != '0';
+    }();
+    if (feed && paced_feed_enabled && self.elden_advance &&
+        BbSettings::Get().elden_ring && self.paced_feed.count != 1 &&
+        (!self.elden_submitted || self.paced_feed.count >= 2)) {
+        auto& pacing = self.paced_feed;
+        const bool geometry = packet.kind == PacketKind::Draw &&
+            static_cast<const GraphicsPipeline*>(packet.pipeline)->IsEldenGbuffer();
+        const u32 g = self.elden_geometry + unsigned(geometry);
+        const auto admit = [&] {
+            const auto pending = self.PendingSubmissions();
+            if (!pacing.count && g >= 96 && !pending && !self.draw_pipe->ProducerDraining())
+                return false; // Let the original empty-queue probe own this boundary.
+            return pacing.accept(g, pending);
+        };
+        if (g >= pacing.next && (pacing.count || g <= 128) &&
+            pacing.probe(g, !self.scheduler.IsRendering()) && !self.skin_batch &&
+            !self.attachment_feedback_loop && !self.fault_process_pending &&
+            !self.scheduler.versions.count && !self.runtime.HasImageBarriers() &&
+            !FrameCapture::Active() && admit()) {
+            self.elden_geometry = g;
+            // The extra prefix must not replace the original feed.
+            if (BbStats::Enabled())
+                self.feed_second.fetch_add(1, std::memory_order_relaxed);
+            self.scheduler.Flush();
+            BbStats::midframe_flushes.fetch_add(1, std::memory_order_relaxed);
+            return;
+        }
+        if (pacing.count) {
+            self.elden_geometry = g;
+            return;
+        }
+    }
     if (feed && BbSettings::Get().elden_ring && self.elden_submitted &&
         self.elden_advance && refeed && !self.elden_refed) {
         if (packet.kind == PacketKind::Draw &&
@@ -1817,10 +1854,19 @@ void Rasterizer::RunDrawPacket(void* context, const u8* data, u32 size) {
                 : EldenDelivery::Advance(self.elden_geometry,pending,open,drain,self.elden_submitted));
             if (earlier) self.delivery_advanced.fetch_add(1,std::memory_order_relaxed);
             if (!earlier && !(regular || advance || tail)) return;
-            if (!earlier && !early && !late && !(paced && !legacy && !old_window
+            const bool anchor = self.paced_feed.count == 1 && !open && advance &&
+                (self.elden_geometry >= 192 || !drain) && !self.skin_batch &&
+                !self.attachment_feedback_loop && !self.fault_process_pending &&
+                !self.scheduler.versions.count && !self.runtime.HasImageBarriers() &&
+                self.paced_feed.accept(self.elden_geometry, pending);
+            if (!anchor && !earlier && !early && !late && !(paced && !legacy && !old_window
                     ? (self.elden_advance && !open ? EldenDraw::FeedClosed(self.elden_geometry, pending, drain)
                                : EldenPerf::FeedGeometry(self.elden_geometry, pending))
                     : EldenPerf::FeedEmptyQueue(pending, legacy))) return;
+            if (paced_feed_enabled && self.elden_advance && !open && !old_window) {
+                self.paced_feed.resume(self.elden_geometry);
+                self.elden_refed = true;
+            }
             if (early) ++self.elden_early_feeds;
             self.elden_submitted = true;
             self.elden_first_feed = self.elden_geometry;
@@ -3926,6 +3972,7 @@ void Rasterizer::Finish() {
 
 void Rasterizer::OnSubmit() {
     DrainDrawPipe();
+    paced_feed = {};
     elden_geometry = 0;
     delivery_probe = 48;
     static const bool old_window = [] {
@@ -5541,6 +5588,14 @@ void Rasterizer::BindTextures(const Shader::Info& stage, const PreparedStage* pr
         BindTexturesFromSet(stage, prepared, first_image_idx, barrier, set_slot, probe);
     set_timing.outcome=set_hit?1:set_slot?0:-1;
     if (set_hit) {
+        const auto count = static_cast<u32>(stage.images.size());
+        if (count && scalar_writes.AppendImages(write_index, binding.unified,
+                                       &image_infos[first_image_idx], count)) {
+            write_index += count;
+            binding.unified += count;
+            BindSamplers(stage, sampler_source, binding, write_index);
+            return;
+        }
         // Descriptor writes: one per image (no mip arrays in a memoized set).
         for (u32 i = 0; i < stage.images.size(); ++i) {
             if (!scalar_writes.Append(set_writes, write_index, binding.unified,

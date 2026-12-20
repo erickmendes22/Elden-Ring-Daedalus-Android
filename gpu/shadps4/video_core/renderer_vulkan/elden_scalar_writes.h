@@ -31,6 +31,18 @@ struct ScalarWrites {
         }
         Begin();
     }
+    // All-or-nothing. On mismatch the caller still appends individually,
+    // including Restore at exactly the same point as the ordinary path.
+    bool AppendImages(unsigned i, unsigned slot, const vk::DescriptorImageInfo* first,
+                      unsigned count) {
+        if (i != used || slot != i || i >= types.size() || count > types.size() - i)
+            return false;
+        for (unsigned j=0; j<count; ++j)
+            if (types[i+j] != Type::eSampledImage) return false;
+        for (unsigned j=0; j<count; ++j) info[i+j] = first+j;
+        used += count;
+        return true;
+    }
     template<class Writes>
     bool Append(Writes& writes, unsigned i, unsigned slot, Type type,
                 const void* ptr, unsigned count = 1) {

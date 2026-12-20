@@ -1,46 +1,36 @@
-"""Run with Python 3 and JDK 17+. Exercise the launch snippets without an APK."""
+"""Elden Ring always launches with scalar TSO off."""
 from pathlib import Path
-from subprocess import run
-from tempfile import TemporaryDirectory
 
-root = Path(__file__).resolve().parents[1]
-app = root / 'android/scripts/g2/game_app'
-launcher, game = [app / name for name in ('Launcher.java', 'GameActivity.java')]
-l, g = launcher.read_text(), game.read_text()
-native = (root / 'src/guest_cpu_fex.cpp').read_text()
-assert l.index('check(options,"60 FPS"') < l.index('disableTsoOnce = new CheckBox') < l.index('LinearLayout effects=card(patches')
-assert 'disableTsoOnce.setSaveEnabled(false)' in l
-assert g.index('new String[] {"env.txt"') < g.index('Os.setenv("FEX_TSOENABLED"') < g.rindex('super.onCreate(savedInstanceState)')
-assert native.index('CreateEnvironmentLayer(environ)') < native.index('Config::Load();') < native.index('Get_TSOENABLED()') < native.index('::CreateNewContext(')
 
-send = l[l.index('if (eldenRingApp() && disableTsoOnce'):l.index('if (!eldenRingApp()) i.addFlags')]
-key = next(line for line in g.splitlines() if 'String DISABLE_TSO_ONCE =' in line)
-receive = g[g.index('Intent launch = getIntent();'):g.index('LogExport.note(this, "Elden FEX TSO')]
-source = """
+def test_tso_policy():
+    root = Path(__file__).resolve().parents[1]
+    app = root / "android/scripts/g2/game_app"
+    launcher = (app / "Launcher.java").read_text()
+    activity = (app / "GameActivity.java").read_text()
+    native = (root / "src/guest_cpu_fex.cpp").read_text()
+    for token in ("disableTsoOnce", "DISABLE_TSO_ONCE", "elden.disable_tso_once", "FEX TSO for"):
+        assert token not in launcher + activity
+    assert activity.count("FEX_TSOENABLED") == 1
+    assert activity.index('Os.setenv("BB_ELDEN_SAVE_100"') < activity.index(
+        'Os.setenv("FEX_TSOENABLED", "0", true)')
+    assert native.index("FEXCore::Config::Load();") < native.index(
+        'Config::Set(FEXCore::Config::CONFIG_TSOENABLED, "0")') < native.index(
+        "Get_TSOENABLED()()")
+
+
+def test_lifecycle():
+    from subprocess import run
+    from tempfile import TemporaryDirectory
+    app = Path(__file__).resolve().parents[1] / "android/scripts/g2/game_app"
+    game, launcher = app / "GameActivity.java", app / "Launcher.java"
+    g = game.read_text()
+    start = g.index('Os.setenv("FEX_TSOENABLED"')
+    assert g.index('new String[] {"env.txt"') < start < g.rindex('super.onCreate(savedInstanceState)')
+    source = """
 import com.sun.source.util.JavacTask;
 import javax.tools.*;
 import java.util.*;
 class GameActivity {
- KEY
- boolean ring;
- static class Box {
-  boolean checked;
-  boolean isChecked(){return checked;}
-  void setChecked(boolean v){checked=v;}
- }
- static class Intent extends HashMap<String,Boolean> {
-  void putExtra(String k,boolean v){put(k,v);}
-  boolean getBooleanExtra(String k,boolean d){return getOrDefault(k,d);}
-  void removeExtra(String k){remove(k);}
- }
- Box disableTsoOnce;
- Intent intent;
- Intent getIntent(){return intent;}
- boolean eldenRingApp(){return ring;}
- void send(){
-  Intent i = intent = new Intent();
-  SEND
- }
  static class Os {
   static String value;
   static void setenv(String k,String v,boolean overwrite){
@@ -61,24 +51,19 @@ class GameActivity {
    for(var e:errors.getDiagnostics())if(e.getKind()==Diagnostic.Kind.ERROR)throw new Error(e.toString());
   }
   var a=new GameActivity();
-  a.ring=true;
-  a.boot(null,"1");
-  a.send();a.boot(null,"1");
-  a.disableTsoOnce=new Box();
   for(int j=0;j<1000;j++){
-   a.disableTsoOnce.setChecked(true);
-   a.send();a.boot(null,"0");a.boot(null,"1");
-   a.send();a.boot(null,"1");
-   a.disableTsoOnce.setChecked(true);
-   a.send();a.boot(new Object(),"1");a.boot(null,"1");
+    a.boot(null,"0");
+    a.boot(new Object(),"0");
   }
-  a.ring=false;a.disableTsoOnce.setChecked(true);a.send();
-  if(!a.intent.isEmpty())throw new Error();
-  System.out.println("PASS Java syntax and one-shot intent lifecycle");
  }
 }
-""".replace(' KEY', key).replace(' SEND', send).replace(' RECEIVE', receive)
-with TemporaryDirectory() as tmp:
-    test = Path(tmp) / 'GameActivity.java'
-    test.write_text(source)
-    run(['java', str(test), str(launcher), str(game)], check=True)
+""".replace(' RECEIVE', g[start:g.index(';', start)+1])
+    with TemporaryDirectory() as tmp:
+        test = Path(tmp) / 'GameActivity.java'
+        test.write_text(source)
+        run(['java', str(test), str(launcher), str(game)], check=True)
+
+
+if __name__ == "__main__":
+    test_tso_policy()
+    test_lifecycle()
