@@ -54,3 +54,22 @@ JNIEXPORT jlong JNICALL Java_com_daedalus_eldenring_Launcher_gpuChipId(JNIEnv *e
     close(fd);
     return result == 0 ? (jlong)info.chip_id : 0;
 }
+
+/* Same KGSL_PROP_PWRCTRL request as libadrenotools, with an errno for diagnostics.
+ * Zero requests turbo, one restores driver power management. */
+#include <errno.h>
+JNIEXPORT jint JNICALL Java_com_daedalus_eldenring_GameActivity_setGpuTurbo(
+        JNIEnv *env, jclass cls, jboolean enabled) {
+    (void)env; (void)cls;
+    unsigned int power_control = enabled ? 0u : 1u;
+    struct daedalus_kgsl_property prop = {0x0e, &power_control, sizeof(power_control)};
+    int fd = open("/dev/kgsl-3d0", O_RDWR | O_CLOEXEC);
+    if (fd < 0) return errno;
+    int result;
+    do {
+        result = ioctl(fd, _IOW(0x09, 0x32, struct daedalus_kgsl_property), &prop);
+    } while (result < 0 && errno == EINTR);
+    int error = result < 0 ? errno : 0;
+    close(fd);
+    return error;
+}

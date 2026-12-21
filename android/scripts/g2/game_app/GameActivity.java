@@ -27,18 +27,48 @@ public class GameActivity extends SDLActivity {
             if(manager!=null)manager.setGameState(new android.app.GameState(loading,mode));
         }catch(RuntimeException ignored){}
     }
-    public void gameStarted(){runOnUiThread(()->{gameReady=true;gameState(false,android.app.GameState.MODE_GAMEPLAY_INTERRUPTIBLE);});}
-    @Override protected void onPause(){monitor.stop();gameState(false,android.app.GameState.MODE_NONE);super.onPause();}
+    private static native int setGpuTurbo(boolean enabled);
+    private boolean resumed, turboActive;
+
+    // UI thread only. The first presented frame signals that loading has finished.
+    private void updateGpuTurbo() {
+        boolean requested = resumed && gameReady && !isFinishing()
+            && getSharedPreferences("launcher", 0).getBoolean("er_gpu_turbo", false);
+        if (requested == turboActive) return;
+        try {
+            System.loadLibrary("bbprepare");
+            int error = setGpuTurbo(requested);
+            if (error == 0) turboActive = requested;
+            LogExport.note(this, "GPU Turbo requested=" + requested + " KGSL errno=" + error + "\n");
+        } catch (LinkageError | RuntimeException e) {
+            android.util.Log.w("EldenRing", "GPU Turbo unavailable", e);
+        }
+    }
+
+    private void releaseGpuTurbo() {
+        resumed = false;
+        updateGpuTurbo();
+    }
+
+    @Override protected void onDestroy() {
+        releaseGpuTurbo();
+        super.onDestroy();
+    }
+
+    public void gameStarted(){runOnUiThread(()->{gameReady=true;updateGpuTurbo();gameState(false,android.app.GameState.MODE_GAMEPLAY_INTERRUPTIBLE);});}
+    @Override protected void onPause(){releaseGpuTurbo();monitor.stop();gameState(false,android.app.GameState.MODE_NONE);super.onPause();}
     private final List<String> bootArgs = new ArrayList<>();
 
     public void exportLogToFolder() { runOnUiThread(()->LogExport.pick(this)); }
-    public void quitGame() { runOnUiThread(()->{ finishAndRemoveTask(); new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(()->android.os.Process.killProcess(android.os.Process.myPid()),200); }); }
+    public void quitGame() { runOnUiThread(()->{ releaseGpuTurbo(); finishAndRemoveTask(); new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(()->android.os.Process.killProcess(android.os.Process.myPid()),200); }); }
     @Override protected void onActivityResult(int request,int result,Intent data) {
         if (!LogExport.result(this,request,result,data)) super.onActivityResult(request,result,data);
     }
 
     @Override protected void onResume() {
         super.onResume();
+        resumed = true;
+        updateGpuTurbo();
         // Reserve only the middle of the left edge for the drawer.
         android.view.View decor = getWindow().getDecorView();
         decor.removeOnLayoutChangeListener(edgeLayout);
@@ -198,14 +228,10 @@ public class GameActivity extends SDLActivity {
                 // Restore 0.2.38 submission boundaries on Gr 1.00. A speculative
                 // first flush can consume the only feed before the main G-buffer.
                 Os.setenv("BB_ELDEN_EMPTY239",baseGame?"0":"1",true);
-                boolean readyPhases = baseGame &&
-                    getSharedPreferences("launcher",0).getBoolean("er_ready_phases",false);
-                Os.setenv("BB_ELDEN_READY",readyPhases?"5":"0",true);
-                LogExport.note(this, "ER ready phases=" + readyPhases + "\n");
+                // Retired experiments stay off even on upgrades with old preferences.
+                Os.setenv("BB_ELDEN_READY","0",true);
                 Os.setenv("BB_ELDEN_FAULT239",baseGame?"0":"1",true);
-                boolean instances239 = baseGame && !diagnostics &&
-                    getSharedPreferences("launcher",0).getBoolean("er_instances239",false);
-                Os.setenv("BB_ELDEN_INSTANCE239",instances239?"1":"0",true);
+                Os.setenv("BB_ELDEN_INSTANCE239","0",true);
                 // Ignore retired preferences and any stale per-game environment.
                 Os.setenv("BB_ELDEN_PROFILE221","0",true);
                 Os.setenv("BB_ELDEN_NATIVE_READ223","0",true);
@@ -224,7 +250,7 @@ public class GameActivity extends SDLActivity {
                 Os.unsetenv("BB_AOT");
                 Os.unsetenv("BB_AOT_MISS_LOG");
                 int p = bootArgs.indexOf("--patches"), label = bootArgs.indexOf("--patch-labels");
-                LogExport.note(this, "ER224 profile=0.2.16 entry=libmain.so renderer=libbbgpu.so experimental=0 mode=0 instances239=" + instances239 + "\n");
+                LogExport.note(this, "ER224 profile=0.2.16 entry=libmain.so renderer=libbbgpu.so experimental=0 mode=0 instances239=false\n");
                 LogExport.note(this, EldenCpuMonitor.launcherSummary());
                 LogExport.note(this, "Launcher patch arguments: " +
                     (p >= 0 && p+1 < bootArgs.size()

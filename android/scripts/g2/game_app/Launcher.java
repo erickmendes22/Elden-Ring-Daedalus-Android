@@ -450,6 +450,9 @@ public class Launcher extends Activity {
             games.addView(library);
         }
         playButton = primaryButton(games, "Play", v -> play());
+        check(games, er("Turbo mode (GPU)", "Modo Turbo (GPU)"), "er_gpu_turbo", false);
+        note(games, er("Requests higher GPU clocks during play. May increase heat and battery use.",
+                       "Solicita frequências mais altas da GPU durante o jogo. Pode aumentar o aquecimento e o consumo de bateria."));
         button(games,"Choose game folder",v->{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),PICK_FOLDER);});
         {
             homeAccessButton = button(games, "Allow access to all files", v -> requestStorageAccess());
@@ -701,8 +704,6 @@ public class Launcher extends Activity {
                 more.setText(AppLanguage.text("Advanced")+(expand?"  −":"  +"));
             });
             helpCard.addView(advanced);
-            check(advanced, er("1.00 automatic GPU submissions (experimental)", "Envio automático à GPU na 1.00 (experimental)"), "er_ready_phases", false);
-            check(advanced, er("1.00 instance copies (experimental)", "Cópias de instâncias da 1.00 (experimental)"), "er_instances239", false);
             check(advanced, "CPU and submission timings (diagnostics)", "er_timing239", false);
             check(advanced, er("Detailed GPU A/B comparison", "Comparação A/B detalhada da GPU"), "er_pair_timings", false);
             button(advanced, "Export GPU capture", v -> LogExport.pickCapture(this));
