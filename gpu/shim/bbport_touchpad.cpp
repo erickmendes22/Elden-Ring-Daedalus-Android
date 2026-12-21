@@ -57,7 +57,7 @@ constexpr int ControlCount=int(sizeof(Controls)/sizeof(Controls[0]));
 // times the sensitivity setting; slower drags turn proportionally slower. Independent of the
 // frame rate (the deflection is the finger's speed over the time since the last frame).
 constexpr float LookFullSpeed = 0.5f;
-constexpr float EdgeZone = 0.03f;   // the menu's swipe-in strip (AndroidTouch)
+constexpr float EdgeZone = 0.06f;   // the menu's swipe-in strip (AndroidTouch)
 constexpr double MinHold = 0.09;    // seconds a tapped button stays pressed (a tap can be shorter than a frame)
 
 enum class Kind { None, Button, Dpad, Stick, Look };
@@ -539,7 +539,6 @@ void DrawTouchEditor(){
     auto outline=[&](Rect b,ImU32 color){
         dl->AddRect({b.left,b.top},{b.right,b.bottom},color,size.y*.012f,0,size.y*.003f);
     };
-    outline(layout.slots[18].Bounds(),gold);
     if(edit.hud.right>edit.hud.left)outline(edit.hud,gold);
     if(edit.selected>=0){
         Layout next;Profile p;
@@ -615,8 +614,8 @@ bool TouchPadEvent(const SDL_Event& event) {
                 break;
             }
         }
-        // the menu's swipe-in strip, unless the finger is on a control there (R1, R2)
-        if (control < 0 && event.tfinger.x >= 1.0f - EdgeZone) return false;
+        // Reserve the left swipe strip except for direct hits on controls.
+        if (control < 0 && event.tfinger.x <= EdgeZone) return false;
         Finger* f = Free();
         if (!f) return false;
         *f = Finger{};

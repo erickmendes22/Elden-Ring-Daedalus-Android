@@ -386,12 +386,22 @@ TouchAction AndroidTouch(const SDL_Event& event, bool open) {
     static float last_y = 0.0f;
     static SDL_FingerID panel_finger = 0;
     static bool down_outside = false, down_inside = false;
-    constexpr float EdgeZone = 0.03f;   // of the screen width
-    constexpr float SwipeLength = 0.08f;
+    constexpr float EdgeZone = 0.06f;   // of the screen width
+    constexpr float SwipeLength = 0.05f;
     constexpr float TapSlop = 0.02f;
     if (!open) {
         down_inside = down_outside = false;
         pending_scroll.store(0.f);
+    }
+    if (open || event.type == SDL_EVENT_FINGER_CANCELED) edge_tracking = false;
+    if (edge_tracking && event.tfinger.fingerID == edge_finger &&
+        (event.type == SDL_EVENT_FINGER_MOTION || event.type == SDL_EVENT_FINGER_UP)) {
+        const float dy = std::abs(event.tfinger.y - edge_start_y);
+        if (dy > .085f) edge_tracking = false;
+        else if (event.tfinger.x - edge_start_x >= SwipeLength) {
+            edge_tracking = false;
+            return TouchAction::Open;
+        }
     }
     switch (event.type) {
     case SDL_EVENT_FINGER_DOWN:
@@ -410,12 +420,6 @@ TouchAction AndroidTouch(const SDL_Event& event, bool open) {
         down_inside = open && !down_outside;
         return TouchAction::None;
     case SDL_EVENT_FINGER_MOTION:
-        if (!open && edge_tracking && event.tfinger.fingerID == edge_finger &&
-            std::abs(event.tfinger.y-edge_start_y)<SwipeLength &&
-            event.tfinger.x>=edge_start_x+SwipeLength) {
-            edge_tracking = false;
-            return TouchAction::Open;
-        }
         if (open && down_inside && event.tfinger.fingerID == panel_finger) {
             // Scroll by the finger's travel once it is clearly a drag, not a tap.
             if (std::abs(event.tfinger.y - down_y) >= TapSlop) {

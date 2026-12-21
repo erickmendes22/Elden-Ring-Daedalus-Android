@@ -108,6 +108,11 @@ int main(){
         assert(BbOverlay::AndroidTouch(finger(SDL_EVENT_FINGER_UP,.2f,.4f),true)==A::None);
         BbOverlay::AndroidTouch(finger(SDL_EVENT_FINGER_DOWN,.9f,.4f),true);
         assert(BbOverlay::AndroidTouch(finger(SDL_EVENT_FINGER_UP,.9f,.4f),true)==A::Close);
+        BbOverlay::AndroidTouch(finger(SDL_EVENT_FINGER_DOWN,.05f,.5f),false);
+        assert(BbOverlay::AndroidTouch(finger(SDL_EVENT_FINGER_UP,.11f,.52f),false)==A::Open);
+        BbOverlay::AndroidTouch(finger(SDL_EVENT_FINGER_DOWN,.05f,.5f),false);
+        BbOverlay::AndroidTouch(finger(SDL_EVENT_FINGER_CANCELED,.05f,.5f),false);
+        assert(BbOverlay::AndroidTouch(finger(SDL_EVENT_FINGER_MOTION,.14f,.52f),false)==A::None);
         for(float x:{.01f,.99f}) {
             assert(BbOverlay::AndroidTouch(finger(SDL_EVENT_FINGER_DOWN,x,.4f),false)==A::None);
             assert(BbOverlay::AndroidTouch(finger(SDL_EVENT_FINGER_MOTION,x<.5f?.12f:.88f,.41f),false)==(x<.5f?A::Open:A::None));

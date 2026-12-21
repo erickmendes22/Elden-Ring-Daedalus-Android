@@ -39,6 +39,11 @@ public class GameActivity extends SDLActivity {
 
     @Override protected void onResume() {
         super.onResume();
+        // Reserve only the middle of the left edge for the drawer.
+        android.view.View decor = getWindow().getDecorView();
+        decor.removeOnLayoutChangeListener(edgeLayout);
+        decor.addOnLayoutChangeListener(edgeLayout);
+        reserveEdge(decor);
         monitor.start(this,"Game FEX",null);
         gameState(!gameReady,android.app.GameState.MODE_GAMEPLAY_INTERRUPTIBLE);
         setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
@@ -49,6 +54,17 @@ public class GameActivity extends SDLActivity {
             android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE |
             android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN |
             android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+    }
+
+    private final android.view.View.OnLayoutChangeListener edgeLayout =
+        (v,l,t,r,b,oldL,oldT,oldR,oldB) -> reserveEdge(v);
+
+    private void reserveEdge(android.view.View view) {
+        int w = view.getWidth(), h = view.getHeight();
+        if (w <= 0 || h <= 0) return;
+        int half = Math.min(h / 2, Math.round(90 * getResources().getDisplayMetrics().density));
+        view.setSystemGestureExclusionRects(java.util.Collections.singletonList(
+            new android.graphics.Rect(0, h / 2 - half, Math.round(w * .06f), h / 2 + half)));
     }
 
     private File dir() {
