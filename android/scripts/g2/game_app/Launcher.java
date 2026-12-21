@@ -1540,8 +1540,8 @@ public class Launcher extends Activity {
                 if (selection.startsWith("pkg:custom_") && selection.substring(4).matches("[A-Za-z0-9_.-]+")) {
                     pkg = new File(driversDir(),selection.substring(4));
                 } else {
-                    String bundled = "Turnip_V41_Elden_Ring_ER22_A7xx_A8xx";
-                    String version = "ER22";
+                    String bundled = "Turnip_V41_Elden_Ring_ER22_V1";
+                    String version = "ER22-V1";
                     pkg = new File(driversDir(),bundled);
                     JSONObject meta = packageMeta(pkg);
                     if (meta == null || !version.equals(meta.optString("packageVersion")) ||

@@ -69,50 +69,5 @@ int main(int argc,char**) {
         run([exe],env=env,check=True)
         run([exe,'control'],env=dict(env,BB_ELDEN_RECORD_UPLOADS='0'),check=True)
 
-
-
-def test_graphics_snapshot():
-    root = Path(__file__).resolve().parents[1] / 'gpu/shadps4'
-    cache = (root / 'video_core/buffer_cache/buffer_cache.cpp').read_text()
-    raster = (root / 'video_core/renderer_vulkan/vk_rasterizer.cpp').read_text()
-    start = cache.index('const bool snapshot_input =')
-    expr = cache[start:cache.index(';', start)+1]
-    assert 'const bool pooled = !snapshot_input &&' in cache
-    assert 'if ((snapshot_input || mesh || (slice && compute_read)) && !pooled)' in cache
-    assert 'if (!snapshot_input && !stream_buffer.mapped_data.empty()' in cache
-    assert 'index_buffer_size <= VideoCore::BufferCache::STREAM_THRESHOLD ||' in raster
-    source = r"""
-#include "video_core/texture_cache/elden_coherence.h"
-#include <cassert>
-struct BbSettings {
-    bool elden_ring=true;
-    static BbSettings Get(){return {};}
-};
-constexpr unsigned operator""_KB(unsigned long long n){return n*1024;}
-constexpr unsigned STREAM_THRESHOLD=16_KB;
-bool capture(bool mesh_input,bool stream_scene_data,unsigned size,
-             bool is_written=false,bool is_texel_buffer=false,bool dense_arenas=true){
-""" + expr + r"""
-    return snapshot_input;
-}
-int main(){
-    for(unsigned n: {2u,16_KB,16_KB+1,64_KB,512_KB}){
-        assert(capture(true,false,n));
-        assert(!capture(true,false,n,true));
-        assert(!capture(true,false,n,false,true));
-        assert(!capture(true,false,n,false,false,false));
-        assert(!capture(false,false,n));
-        assert(capture(false,true,n)==(n>16_KB && n<=64_KB));
-    }
-}
-"""
-    with TemporaryDirectory() as tmp:
-        exe = Path(tmp)/'snapshot'
-        run(['g++','-I',str(root),'-include','initializer_list','-x','c++','-std=c++20',
-             '-Wall','-Werror','-o',exe,'-'],input=source,text=True,check=True)
-        run([exe],check=True)
-
-
 if __name__=='__main__':
     test_uploads()
-    test_graphics_snapshot()

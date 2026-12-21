@@ -344,12 +344,8 @@ Rasterizer::Rasterizer(const Instance& instance_, Scheduler& scheduler_, Runtime
     memory->SetRasterizer(this);
 
     GpuProfiler::Init(instance, scheduler);
-    if (BbSettings::Get().elden_ring) {
+    if (BbSettings::Get().elden_ring)
         std::puts("Elden shadows: full D16 atlas, all casters");
-        order_scene_depth = EldenDepth::NeedsSceneOrder(
-            instance.GetVendorID(), instance.GetDeviceID(), instance.GetModelName());
-        std::printf("Elden depth: native scene STORE ordering=%u\n", unsigned(order_scene_depth));
-    }
     const char* trail = std::getenv("BB_ELDEN_GPU_TRAIL");
     if (BbSettings::Get().elden_ring && !std::getenv("BB_GPU_CHECKPOINTS") &&
         (trail && (*trail == '1' || *trail == '2'))) {
@@ -4705,8 +4701,8 @@ void Rasterizer::ResolveIndexBuffer(u32 index_offset) {
     const auto [buffer, offset] =
         buffer_cache.ObtainBuffer(index_address, index_buffer_size, false, false, false,
             !force_ib_upload && !ForceUploadVs(true) && BbSettings::Get().elden_ring &&
-            (index_buffer_size <= VideoCore::BufferCache::STREAM_THRESHOLD ||
-             memory->ClampRangeSize(index_address, index_buffer_size) == index_buffer_size),
+            index_buffer_size > VideoCore::BufferCache::STREAM_THRESHOLD &&
+            memory->ClampRangeSize(index_address, index_buffer_size) == index_buffer_size,
             !FrameCapture::Active());
     if (!(BbSettings::Get().elden_ring && Er210::Fast() && buffer==&buffer_cache.GetStreamBuffer())) {
         needs_barrier |= runtime.IsBufferAccessed(buffer, offset, index_buffer_size);
@@ -7407,20 +7403,12 @@ void Rasterizer::BeginGuestRendering(const GraphicsPipeline* pipeline, RenderSta
         return !env || *env != '0';
     }();
     vk::Image target{};
-    // Buffer uploads can close rendering after the image transition was
-    // resolved. Reopening a G-buffer with identical layout/access then has
-    // no image barrier. Order the actual attachment STORE before LOAD.
-    if (BbSettings::Get().elden_ring &&
-        (order_scene_depth || (enabled && !state.num_color_attachments)) &&
+    if (enabled && BbSettings::Get().elden_ring && !state.num_color_attachments &&
         state.depth_stencil_attachment.has_depth && db_desc.first &&
         !upscaler->Enabled() && target_scale[0] == 1.0f && target_scale[1] == 1.0f &&
         scheduler.WillBeginRendering(state)) {
         const auto& image = texture_cache.GetImage(db_desc.first);
-        if (EldenDepth::TrackScope(order_scene_depth && !scene_targets->Reduced(),
-                                   enabled, state.num_color_attachments != 0,
-                                   image.info.pixel_format)) {
-            target = image.GetImage();
-        }
+        if (image.info.pixel_format == vk::Format::eD16Unorm) target = image.GetImage();
     }
     static const bool bounded = Er210::Enabled("BB_ELDEN_BOUNDS216");
     const bool native_load_scope = bounded && EldenPair::Use() && BbSettings::Get().elden_ring &&
