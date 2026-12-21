@@ -182,8 +182,11 @@ bool GpuProfiler::Collect(u32 which) {
             const size_t bucket = std::ranges::upper_bound(IdleBounds, ms) - IdleBounds.begin();
             idle_lengths[bucket].ms += ms;
             ++idle_lengths[bucket].segments;
-            gaps.push_back({ms, i > 0 ? keys[which][i - 1] : 0,
-                            i + 2 < count ? keys[which][i + 1] : 0, u32(gaps.size())});
+            const auto& labels = keys[which];
+            u32 next = i + 1;
+            if (next < labels.size() && labels[next] == PrefixKey) ++next;
+            gaps.push_back({ms, i > 0 ? labels[i - 1] : 0,
+                            next < labels.size() ? labels[next] : 0, u32(gaps.size())});
         }
     }
     last_gap_count = u32(gaps.size());
@@ -215,6 +218,11 @@ void GpuProfiler::Print() {
     for (const auto& [key, total] : sorted) {
         sum += total.ms;
     }
+    // A queue interval may include presentation and semaphore dependencies.
+    // Do not interpret it as recoverable idle time or mix it with legacy gaps.
+    const auto prefix = totals.find(PrefixKey);
+    std::printf("ER queue boundary v2: prefix_ms=%.4f per detailed interval\n",
+                prefix == totals.end() ? 0.0 : prefix->second.ms / frames);
     pairs.Report("draw_active_est");
     if (controls) {
         std::printf("ER216 sampled GPU intervals: control=%llu marks=%.1f active_est=%.3f gap=%.3f "

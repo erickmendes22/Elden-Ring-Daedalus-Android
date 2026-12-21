@@ -3951,6 +3951,13 @@ void Rasterizer::OnSubmit() {
         buffer_cache.ProcessFaultBuffer();
     }
     texture_cache.ProcessDownloadImages();
+    // Publish the closed tail to VkRecorder before the cache walk. This
+    // only transfers CPU recording work. Flush still drains the recorder,
+    // including any commands appended by GC, before the same queue submit.
+    if (BbSettings::Get().elden_ring && scheduler.IsRecordingDeferred() &&
+        !scheduler.IsRendering() && !FrameCapture::Active()) {
+        scheduler.KickRecording(true);
+    }
     texture_cache.RunGarbageCollector();
     runtime.TickFrame();
 }

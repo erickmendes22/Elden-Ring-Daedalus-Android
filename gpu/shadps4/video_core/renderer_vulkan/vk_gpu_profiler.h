@@ -30,6 +30,7 @@ class GpuProfiler {
 public:
     /// g2-arm64: the label of the GPU's wait between two submissions (Scheduler::SubmitExecution).
     static constexpr u64 IdleKey = 0x5B317ull;
+    static constexpr u64 PrefixKey = 0x5B318ull;
 
     /// The profiler when BB_GPU_PROFILE=1, else null.
     static GpuProfiler* Get() noexcept {

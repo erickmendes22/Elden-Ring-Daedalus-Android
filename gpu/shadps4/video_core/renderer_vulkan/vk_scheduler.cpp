@@ -927,7 +927,7 @@ void Scheduler::SubmitExecution(SubmitInfo& info) {
         // submissions reach it first, as before.
         SyncRecording();
     }
-    std::scoped_lock lk{submit_mutex};
+    std::unique_lock lk{submit_mutex};
     // bbport: BB_SUBMIT_THREADS=1 names each thread that submits through this scheduler (once).
 #ifdef _WIN32 // g2-arm64: Windows-only diagnostics
     static const bool submit_threads = std::getenv("BB_SUBMIT_THREADS") != nullptr;
@@ -988,11 +988,20 @@ void Scheduler::SubmitExecution(SubmitInfo& info) {
         Trail::Note({"submit-end", 0, 0, 0, signal_value, info.num_wait_semas, 0, 0});
         Trail::Boundary(*this, true);
     }
-    if (auto* profiler = GpuProfiler::Get(); profiler && profiler->Records(this)) {
-        // Until the next submission's first timestamp: mostly the GPU waiting for it.
+    auto* profiler = GpuProfiler::Get();
+    const bool measure_gap = profiler && profiler->Records(this);
+    if (measure_gap) {
         profiler->Mark(GpuProfiler::IdleKey,
                        [] { return std::string{"(between submissions: GPU idle)"}; });
     }
+    // Close the interval before uploads or any other unlabelled commands.
+    // Record on the front in stream order, also across a deferred submit.
+    const auto begin_next = [&] {
+        if (measure_gap) {
+            profiler->Mark(GpuProfiler::PrefixKey,
+                           [] { return std::string{"submission prefix"}; });
+        }
+    };
     const auto start = std::exchange(producer_start, DeliveryClock::time_point{});
     const auto published = start == DeliveryClock::time_point{} ? start : DeliveryClock::now();
     if (start != DeliveryClock::time_point{}) {
@@ -1024,6 +1033,8 @@ void Scheduler::SubmitExecution(SubmitInfo& info) {
         guest_descriptor_memo.Invalidate();
         dynamic_state.Invalidate();
         KickRecording(true);
+        lk.unlock();
+        begin_next();
         PopPendingOperations();
         return;
     }
@@ -1032,8 +1043,12 @@ void Scheduler::SubmitExecution(SubmitInfo& info) {
     WaitHostCopies();
     Check(current_cmdbuf.end());
     QueueSubmit(current_cmdbuf, info, signal_value);
+    // Match SubmitRecorded: present and other schedulers need the queue,
+    // not this scheduler's timeline refresh, command pool or pending callbacks.
+    lk.unlock();
     work_semaphore.Refresh();
     AllocateWorkerCommandBuffers();
+    begin_next();
 
     // Apply pending operations
     PopPendingOperations();
