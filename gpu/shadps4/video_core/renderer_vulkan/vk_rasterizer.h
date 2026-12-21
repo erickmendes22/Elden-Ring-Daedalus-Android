@@ -3,6 +3,7 @@
 
 #pragma once
 #include "er223_pending.h"
+#include "elden_ready.h"
 #include "elden_scalar_writes.h"
 #include "elden_instance_range.h"
 #include <chrono>
@@ -573,6 +574,8 @@ private:
     std::atomic<unsigned> delivery_advanced{};
     u32 elden_geometry = 0, elden_next_probe = 384;
     u32 elden_closed_probe = 192;
+    EldenReady::State ready_batch{};
+    std::atomic<unsigned> ready_first{}, ready_second{};
     bool elden_submitted = false, elden_advance = false;
     u32 elden_first_feed = 0, elden_second_probe = 384;
     bool elden_refed = false;

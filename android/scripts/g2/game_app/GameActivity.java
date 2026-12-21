@@ -198,6 +198,10 @@ public class GameActivity extends SDLActivity {
                 // Restore 0.2.38 submission boundaries on Gr 1.00. A speculative
                 // first flush can consume the only feed before the main G-buffer.
                 Os.setenv("BB_ELDEN_EMPTY239",baseGame?"0":"1",true);
+                boolean readyPhases = baseGame &&
+                    getSharedPreferences("launcher",0).getBoolean("er_ready_phases",false);
+                Os.setenv("BB_ELDEN_READY",readyPhases?"5":"0",true);
+                LogExport.note(this, "ER ready phases=" + readyPhases + "\n");
                 Os.setenv("BB_ELDEN_FAULT239",baseGame?"0":"1",true);
                 boolean instances239 = baseGame && !diagnostics &&
                     getSharedPreferences("launcher",0).getBoolean("er_instances239",false);

@@ -915,19 +915,25 @@ void Scheduler::ReportDelivery(unsigned advanced, double seconds) {
                 (unsigned long long)n, double(pns)/1e6, (unsigned long long)r, double(rns)/1e6);
 }
 
-void Scheduler::SubmitExecution(SubmitInfo& info) {
-    scene_copies.Flush();
-    // g2-arm64: a deferred submission takes submit_mutex on the recording thread: none may be
-    // pending while this thread holds it and waits for that thread. Direct recording (or
-    // deferral off) means the recording thread has nothing queued.
+bool Scheduler::SubmitExecution(SubmitInfo& info, bool automatic) {
     FrontCheck check{this, "SubmitExecution"};
-    const bool defer = DeferredSubmitWanted() && IsRecordingDeferred();
-    if (defer && DeferredSubmitsPending() && queue_work_pending && queue_work_pending()) {
-        // The submit callback's sparse binds go to the queue now: earlier deferred
-        // submissions reach it first, as before.
-        SyncRecording();
+    const bool defer = (automatic || DeferredSubmitWanted()) && IsRecordingDeferred();
+    std::unique_lock lk{submit_mutex, std::defer_lock};
+    if (automatic) {
+        // No spinning or polling the GPU timeline. If the recorder is still
+        // submitting or a sparse bind needs the queue, keep recording.
+        if (!defer || !on_submit || !queue_work_pending || IsRendering() ||
+            versions.count || DeferredSubmitsPending() || queue_work_pending() ||
+            !lk.try_lock()) return false;
+        scene_copies.Flush();
+    } else {
+        scene_copies.Flush();
+        // A pending automatic submit takes this same lock on VkRecorder.
+        // Drain it before locking on any return to direct submission.
+        if (DeferredSubmitsPending() && (!defer || (queue_work_pending && queue_work_pending())))
+            SyncRecording();
+        lk.lock();
     }
-    std::unique_lock lk{submit_mutex};
     // bbport: BB_SUBMIT_THREADS=1 names each thread that submits through this scheduler (once).
 #ifdef _WIN32 // g2-arm64: Windows-only diagnostics
     static const bool submit_threads = std::getenv("BB_SUBMIT_THREADS") != nullptr;
@@ -1015,6 +1021,7 @@ void Scheduler::SubmitExecution(SubmitInfo& info) {
             const auto* env = std::getenv("BB_ELDEN_SCOPED_SUBMIT_COPY");
             return env && *env == '1'; // opt-in pending full device validation
         }();
+        if (automatic) BbCopy::FlushBatch(); // Publish producer TLS before recorder handoff.
         const bool scoped = scoped_copies && on_submit && BbSettings::Get().elden_ring;
         auto fence = scoped ? BbCopy::CaptureFence() : BbCopy::Fence{};
         Record([this, info, signal_value, scoped, published, fence = std::move(fence)](vk::CommandBuffer cmdbuf) mutable {
@@ -1036,7 +1043,7 @@ void Scheduler::SubmitExecution(SubmitInfo& info) {
         lk.unlock();
         begin_next();
         PopPendingOperations();
-        return;
+        return true;
     }
     SyncRecording();
     // Guest memory copies into staging read by this submission (copy threads).
@@ -1052,6 +1059,7 @@ void Scheduler::SubmitExecution(SubmitInfo& info) {
 
     // Apply pending operations
     PopPendingOperations();
+    return true;
 }
 
 void Scheduler::SubmitRecorded(vk::CommandBuffer cmdbuf, SubmitInfo& info, u64 signal_value,

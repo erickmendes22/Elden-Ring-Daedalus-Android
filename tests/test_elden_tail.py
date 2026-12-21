@@ -60,7 +60,7 @@ struct Scheduler {
 };
 struct Rasterizer{
  Scheduler scheduler;
- unsigned elden_geometry{},delivery_probe{},elden_next_probe{},elden_closed_probe{},elden_first_feed{},elden_second_probe{};
+ int ready_batch{}; unsigned elden_geometry{},delivery_probe{},elden_next_probe{},elden_closed_probe{},elden_first_feed{},elden_second_probe{};
  bool elden_advance{},elden_submitted{},elden_refed{},fault_process_pending{};
  void DrainDrawPipe(){}
  struct Buffer{void ProcessFaultBuffer(){}}buffer_cache;

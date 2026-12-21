@@ -1727,6 +1727,28 @@ void Rasterizer::RunDrawPacket(void* context, const u8* data, u32 size) {
         const auto* forced = std::getenv("BB_MIDFRAME_FLUSH");
         return (!env || *env != '0') && (!forced || !std::atoi(forced));
     }();
+    static const bool original_feed = EldenCandidate::Standalone("BB_ELDEN_EMPTY239");
+    const auto mode = EldenReady::Select();
+    if (mode != EldenReady::Off && feed && BbSettings::Get().elden_ring &&
+        self.elden_advance && !original_feed) {
+        auto& batch = self.ready_batch;
+        const bool geometry = packet.kind == PacketKind::Draw &&
+            static_cast<const GraphicsPipeline*>(packet.pipeline)->IsEldenGbuffer();
+        if (batch.geometry && !geometry && packet.kind == PacketKind::Draw)
+            batch.following = true;
+        batch.geometry |= geometry;
+        batch.started |= geometry;
+        if (batch.Eligible(mode, !self.scheduler.IsRendering() && !self.skin_batch &&
+                !self.attachment_feedback_loop && !self.fault_process_pending &&
+                !self.runtime.HasImageBarriers() && !self.draw_pipe->ProducerDraining() &&
+                !FrameCapture::Active()) && self.scheduler.TrySubmitReady()) {
+            if (batch.sent) self.ready_second.fetch_add(1, std::memory_order_relaxed);
+            else self.ready_first.fetch_add(1, std::memory_order_relaxed);
+            batch.Accepted();
+            BbStats::midframe_flushes.fetch_add(1, std::memory_order_relaxed);
+        }
+        return;
+    }
     // One extra feed, only on a naturally closed scope and an empty GPU queue.
     // Never split another rendering pass or bypass the normal submission path.
     static const bool refeed = [] {
@@ -1879,6 +1901,9 @@ void Rasterizer::PrintPipeStats() {
                 100.0 * (draw_pipe->drain_cycles - last_drain_cycles) / cycles,
                 100.0 * (busy - last_busy) / cycles);
     if (BbSettings::Get().elden_ring) {
+        if (EldenReady::Select() != EldenReady::Off)
+            std::printf("ER ready seconds=%.3f first=%u second=%u\n", seconds,
+                        ready_first.exchange(0), ready_second.exchange(0));
         scheduler.ReportDelivery(delivery_advanced.exchange(0), seconds);
         std::printf("ER223 pending probes=%llu hits=%llu seconds=%.3f\n",
                     (unsigned long long)pending_probes, (unsigned long long)pending_hits, seconds);
@@ -3403,6 +3428,7 @@ void Rasterizer::DispatchRecord(const ComputePipeline* pipeline) {
     const bool shape45 = d322 && cs_program.dim_x == 45 && cs_program.dim_y == 1 &&
                          cs_program.dim_z == 1;
     static const bool trace_delivery=EldenCandidate::Standalone("BB_ELDEN_EMPTY239");
+    if (d322 && !shape45 && EldenReady::Select() != EldenReady::Off) ready_batch.started = true;
     if (d322 && !shape45 && (BbStats::Enabled() || trace_delivery)) scheduler.TraceProducer();
     // After the resource binding: its transfers (image uploads, downloads) mark themselves.
     const auto mark = [&] {
@@ -3926,6 +3952,7 @@ void Rasterizer::Finish() {
 
 void Rasterizer::OnSubmit() {
     DrainDrawPipe();
+    ready_batch = {};
     elden_geometry = 0;
     delivery_probe = 48;
     static const bool old_window = [] {

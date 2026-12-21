@@ -701,6 +701,7 @@ public class Launcher extends Activity {
                 more.setText(AppLanguage.text("Advanced")+(expand?"  −":"  +"));
             });
             helpCard.addView(advanced);
+            check(advanced, er("1.00 automatic GPU submissions (experimental)", "Envio automático à GPU na 1.00 (experimental)"), "er_ready_phases", false);
             check(advanced, er("1.00 instance copies (experimental)", "Cópias de instâncias da 1.00 (experimental)"), "er_instances239", false);
             check(advanced, "CPU and submission timings (diagnostics)", "er_timing239", false);
             check(advanced, er("Detailed GPU A/B comparison", "Comparação A/B detalhada da GPU"), "er_pair_timings", false);

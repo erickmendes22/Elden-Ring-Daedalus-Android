@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile,subprocess
 rv=Path("gpu/shadps4/video_core/renderer_vulkan")
 code=(rv/"vk_scheduler.cpp").read_text()
-body=code[code.index("void Scheduler::SubmitExecution("):code.index("void Scheduler::SubmitRecorded(")]
+body=code[code.index("bool Scheduler::SubmitExecution("):code.index("void Scheduler::SubmitRecorded(")]
 pre=r'''
 #include <functional>
 #include <cassert>
@@ -36,7 +36,7 @@ struct Event{const char* label;u64 a,b,c,d,e,f,g;};
 bool Active(Scheduler&){return false;}void Note(Event){} void Boundary(Scheduler&,bool){}
 }
 namespace BbSettings{struct Settings{bool elden_ring=true;}; Settings Get(){return {};}}
-namespace BbCopy{struct Fence{};Fence CaptureFence(){return {};}}
+namespace BbCopy{int batches=0;void FlushBatch(){++batches;}struct Fence{};Fence CaptureFence(){return {};}}
 struct GpuProfiler{
  static constexpr u64 IdleKey=1,PrefixKey=2;
  static GpuProfiler* Get(){static GpuProfiler g;return profile?&g:nullptr;}
@@ -51,7 +51,10 @@ struct Scheduler {
  std::function<void(SubmitInfo&)> on_submit=[](SubmitInfo&){assert(!available());};
  int calls=0,submitted=0;
  bool IsRecordingDeferred(){return defer;}
- bool DeferredSubmitsPending(){return true;}
+ bool pending=false,open=false;
+ struct{unsigned count{};}versions;
+ bool IsRendering()const{return open;}
+ bool DeferredSubmitsPending(){return pending;}
  void SyncRecording(){++calls;}
  void EndRendering(BbStats::RenderBreak){}
  DeliveryClock::time_point producer_start{};
@@ -66,7 +69,7 @@ struct Scheduler {
  void QueueSubmit(vk::CommandBuffer,SubmitInfo&,u64){assert(!available()&&calls==2);++submitted;}
  void AllocateWorkerCommandBuffers(){assert(available()&&submitted==1);}
  void PopPendingOperations(){assert(available());}
- void SubmitExecution(SubmitInfo&);
+ bool SubmitExecution(SubmitInfo&,bool automatic=false);
 };
 '''
 post=r'''
@@ -80,6 +83,29 @@ int main(){
    assert(s.submitted==1 && available());
    if(profile)assert(GpuProfiler::Get()->marks==(draw?std::vector<int>{1,2}:std::vector<int>{}));
  }
+ defer=true;profile=false;draw=true;
+ for(unsigned mask=0;mask<64;mask++){
+   Scheduler s; SubmitInfo info;
+   s.pending=mask&1;s.open=mask&2;s.versions.count=mask&4;
+   s.queue_work_pending=[=]{return bool(mask&8);};
+   if(mask&16)s.on_submit={};
+   std::atomic<bool> locked=false,release=false;
+   std::thread holder;
+   if(mask&32) {
+     holder=std::thread([&]{std::lock_guard lk{submit_mutex}; locked=true;while(!release)std::this_thread::yield();});
+     while(!locked)std::this_thread::yield();
+   }
+   int batches=BbCopy::batches;
+   assert(s.SubmitExecution(info,true)==(mask==0));
+   assert(!s.calls && !s.submitted && bool(s.recorded)==(mask==0));
+   assert(BbCopy::batches==batches+int(!mask));
+   if(mask&32){release=true;holder.join();}
+   if(!mask){s.recorded({});assert(s.submitted==1);}
+ }
+ defer=false;
+ {Scheduler s;SubmitInfo info;s.queue_work_pending=[](){return false;};
+ assert(!s.SubmitExecution(info,true));assert(!s.calls);}
+ puts("PASS 64 automatic combinations, rejection before side effects, TLS, queue contention");
  puts("PASS direct/deferred, profiling on/off, draw/present and mutex scope");
 }
 '''

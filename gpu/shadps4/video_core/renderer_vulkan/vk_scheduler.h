@@ -730,6 +730,10 @@ public:
     /// Sends the current execution context to the GPU
     /// and increments the scheduler timeline semaphore.
     void Flush(SubmitInfo& info);
+    bool TrySubmitReady() {
+        SubmitInfo info{};
+        return SubmitExecution(info, true);
+    }
     void TraceProducer();
     bool ProbeDelivery() {
         if (producer_start == DeliveryClock::time_point{}) return false;
@@ -1163,7 +1167,7 @@ private:
 
     void RecorderThread(std::stop_token stoken);
 
-    void SubmitExecution(SubmitInfo& info);
+    bool SubmitExecution(SubmitInfo& info, bool automatic = false);
 
     /// g2-arm64: the queue submission of the recorded command buffer (submit_mutex held).
     void QueueSubmit(vk::CommandBuffer cmdbuf, SubmitInfo& info, u64 signal_value);
