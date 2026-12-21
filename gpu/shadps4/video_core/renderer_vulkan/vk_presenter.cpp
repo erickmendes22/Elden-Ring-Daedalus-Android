@@ -1,5 +1,6 @@
 #include <cstdio>
 #include "bbport_settings.h"
+#include "elden_output.h"
 #include "bbport_toggles.h"
 #ifdef __ANDROID__
 #include "../../../bbgpu.h"
@@ -112,6 +113,11 @@ bool CanBlitToSwapchain(const vk::PhysicalDevice physical_device, vk::Format for
 
 static vk::Rect2D FitImage(s32 frame_width, s32 frame_height, s32 swapchain_width,
                            s32 swapchain_height) {
+    if (BbSettings::Get().elden_ring && !BbSettings::Get().fullscreen &&
+        (frame_height == swapchain_height || frame_width == swapchain_width) &&
+        frame_height <= swapchain_height && frame_width <= swapchain_width)
+        return vk::Rect2D{{(swapchain_width-frame_width)/2,(swapchain_height-frame_height)/2},
+                          {u32(frame_width),u32(frame_height)}};
     if (BbSettings::Get().fullscreen) return vk::Rect2D{{0, 0}, {u32(swapchain_width), u32(swapchain_height)}};
     float frame_aspect = static_cast<float>(frame_width) / frame_height;
     float swapchain_aspect = static_cast<float>(swapchain_width) / swapchain_height;
@@ -152,7 +158,7 @@ Presenter::Presenter(Frontend::WindowSDL& window_, AmdGpu::Liverpool* liverpool_
     const u32 num_images = swapchain.GetImageCount();
     const vk::Device device = instance.GetDevice();
 
-    if (swapchain.UiExtent().width) {
+    if (swapchain.GameExtent().width || swapchain.UiExtent().width) {
         const auto logical = swapchain.LogicalExtent();
         SetExpectedGameSize(s32(logical.width), s32(logical.height));
     }
@@ -882,7 +888,8 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
     }
 #endif
     if (window.GetWidth() != swapchain.GetWidth() || window.GetHeight() != swapchain.GetHeight() ||
-        revision != window_surface_revision) {
+        revision != window_surface_revision ||
+        swapchain.StretchChanged(BbSettings::Get().fullscreen.load())) {
         swapchain.Recreate(window.GetWidth(), window.GetHeight());
         window_surface_revision=revision;
     }
@@ -1091,7 +1098,8 @@ bool Presenter::SubmitImage(Frame* frame, vk::Image image, bool last, bool origi
             const auto* flag = std::getenv("BB_ELDEN_PRESENT216");
             return !flag || *flag != '0';
         }();
-        const auto choice = display_queries && original && last && single_scope && frame->raw_sdr
+        const auto choice = display_queries && original && last &&
+                            single_scope && !frame->is_hdr && !generated_view
             ? EldenPair::Select(display_sequence++, true) : EldenPair::Choice{};
         const bool shared = single_scope && BbSettings::Get().elden_ring && choice.optimized;
         const u32 first = 2 * display_slot;
@@ -1130,12 +1138,13 @@ bool Presenter::SubmitImage(Frame* frame, vk::Image image, bool last, bool origi
             const auto* flag = std::getenv("BB_ELDEN_TEXEL216");
             return !flag || *flag != '0';
         }();
-        const bool one_to_one = shared && exact_pixels && original && frame->raw_sdr &&
-            image == frame->image && frame->width == 1280 && frame->height == 720 &&
-            (turns == 1 || turns == 3) && extent.width == 720 &&
-            rx0 == 0 && ry0 >= 0 && ry0 <= 65535 && rx1 == 720 && ry1-ry0 == 1280 &&
-            x1 - x0 == s32(frame->width) && y1 - y0 == s32(frame->height);
-        const u32 transform = one_to_one ? turns | 4u | (u32(ry0) << 3) : turns;
+        // Fetch exact pixels only for the original UNORM snapshot or the
+        // completed SDR post-process image. Do not touch scaling, generated
+        // frames, overlays, or surfaces with a horizontal rotation offset.
+        const u32 transform = EldenOutput::Transform(
+            turns, {frame->width,frame->height}, extent.width, rx0,ry0,rx1,ry1,
+            shared && exact_pixels && original && !frame->is_hdr && !generated_view &&
+            image == frame->image);
         rotate_pass.Render(cmdbuf, input_view, swapchain.ImageView(), extent,
                            vk::Rect2D{{rx0, ry0}, {u32(rx1 - rx0), u32(ry1 - ry0)}},
                            transform, shared);
@@ -1376,6 +1385,11 @@ Frame* Presenter::GetRenderFrame() {
 void Presenter::SetExpectedGameSize(s32 width, s32 height) {
     if (width <= 0 || height <= 0) {
         return; // no surface (minimized window): keep the last frame size
+    }
+    if (const auto game = swapchain.GameExtent(); game.width) {
+        expected_frame_width = game.width;
+        expected_frame_height = game.height;
+        return;
     }
     const float ratio = (float)width / (float)height;
 

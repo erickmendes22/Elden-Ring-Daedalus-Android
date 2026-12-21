@@ -2,8 +2,7 @@
 // g2-arm64: the in-game menu for touch screens. The PC menu (bbport_overlay.cpp) is a floating
 // window of combo boxes sized for a mouse; here the same BbSettings values are edited in a panel
 // on the left for Elden Ring, on the right otherwise of the screen with rows a finger can hit, choices as rows of buttons, and
-// only what applies on Android (no DLSS, FSR 4 or XeSS). Opened with a swipe in from the left (Elden Ring) or right
-// edge, L3+R3 or Insert; closed with a tap outside it, the B button or its Close button.
+// Swipe right from the left edge, L3+R3 or Insert.
 
 #include "bbport_locale.h"
 #include <algorithm>
@@ -33,7 +32,6 @@ namespace {
 constexpr float TouchScale = 1.35f;   // on top of the display scale: 32 px text at 1080p
 constexpr float PanelShare = 0.48f;  // of the screen width
 
-std::atomic<float> menu_x0{.52f}, menu_x1{.58f}, menu_y0{.02f}, menu_y1{.09f};
 std::atomic<float> panel_right_norm{1.f};
 std::atomic<float> panel_left_norm{1.0f}; // the panel's left edge, 0..1 of the screen width
 std::atomic<float> pending_scroll{0.0f};  // a finger's travel inside the panel, 0..1 of the height
@@ -185,18 +183,7 @@ void Note(const char* text) {
 
 } // namespace
 
-void AndroidMenuButton(float base_scale) {
-    const auto size=ImGui::GetIO().DisplaySize;
-    const float h=size.y;
-    const auto box=TouchPadMenuRect(size.x,size.y);
-    const ImVec2 a(box.left,box.top),b(box.right,box.bottom);
-    const float x=(a.x+b.x)*.5f,y=(a.y+b.y)*.5f;
-    menu_x0=a.x/size.x;menu_x1=b.x/size.x;menu_y0=a.y/h;menu_y1=b.y/h;
-    auto* dl=ImGui::GetForegroundDrawList();
-    dl->AddRectFilled(a,b,IM_COL32(12,20,18,190),h*.012f);
-    dl->AddRect(a,b,IM_COL32(206,176,110,180),h*.012f,0,base_scale*1.4f);
-    for(int i=-1;i<=1;++i)dl->AddLine(ImVec2(x-h*.018f,y+i*h*.01f),ImVec2(x+h*.018f,y+i*h*.01f),IM_COL32(245,235,210,240),base_scale*2);
-}
+void AndroidMenuButton(float) {}
 
 void AndroidMenu(float base_scale, float frame_ms, bool& keep_open) {
     if(TouchEditing()){DrawTouchEditor();return;}
@@ -408,10 +395,7 @@ TouchAction AndroidTouch(const SDL_Event& event, bool open) {
     }
     switch (event.type) {
     case SDL_EVENT_FINGER_DOWN:
-        if(!open && event.tfinger.x>=menu_x0 && event.tfinger.x<=menu_x1 && event.tfinger.y>=menu_y0 && event.tfinger.y<=menu_y1)
-            return TouchAction::Open;
-        if (!open && (event.tfinger.x >= 1.0f - EdgeZone ||
-                      (BbSettings::Get().elden_ring && event.tfinger.x <= EdgeZone))) {
+        if (!open && event.tfinger.x <= EdgeZone) {
             edge_finger = event.tfinger.fingerID;
             edge_tracking = true;
             edge_start_x = event.tfinger.x;
@@ -427,9 +411,8 @@ TouchAction AndroidTouch(const SDL_Event& event, bool open) {
         return TouchAction::None;
     case SDL_EVENT_FINGER_MOTION:
         if (!open && edge_tracking && event.tfinger.fingerID == edge_finger &&
-            (edge_start_x>=.5f || std::abs(event.tfinger.y-edge_start_y)<SwipeLength) &&
-            (edge_start_x<.5f ? event.tfinger.x>=edge_start_x+SwipeLength :
-                                event.tfinger.x<=edge_start_x-SwipeLength)) {
+            std::abs(event.tfinger.y-edge_start_y)<SwipeLength &&
+            event.tfinger.x>=edge_start_x+SwipeLength) {
             edge_tracking = false;
             return TouchAction::Open;
         }

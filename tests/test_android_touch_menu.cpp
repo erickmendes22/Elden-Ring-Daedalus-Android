@@ -28,9 +28,11 @@ int main(){
     io.Fonts->AddFontDefault();assert(BbOverlay::InitEldenTouchArt());
     unsigned char* pixels;int w,h;io.Fonts->GetTexDataAsRGBA32(&pixels,&w,&h);
     auto& settings=BbSettings::Get();settings.touch_pad=0;frame();
-    // The dedicated menu must remain usable when gamepad controls are hidden.
+    // The left swipe must remain usable when gamepad controls are hidden.
     auto e=finger(SDL_EVENT_FINGER_DOWN,(BbOverlay::TouchPadMenuRect(1920,1080).left+BbOverlay::TouchPadMenuRect(1920,1080).right)*.5f/1920,.055f);
-    assert(BbOverlay::AndroidTouch(e,false)==BbOverlay::TouchAction::Open);
+    assert(BbOverlay::AndroidTouch(e,false)==BbOverlay::TouchAction::None);
+    BbOverlay::AndroidTouch(finger(SDL_EVENT_FINGER_DOWN,.01f,.4f),false);
+    assert(BbOverlay::AndroidTouch(finger(SDL_EVENT_FINGER_MOTION,.12f,.41f),false)==BbOverlay::TouchAction::Open);
     settings.touch_pad=1;settings.touch_mobile=false;settings.touch_pad_look=1;frame();
     // Unlabelled right-side space is an analog: holding still must keep turning.
     e=finger(SDL_EVENT_FINGER_DOWN,.64f,.65f);assert(BbOverlay::TouchPadEvent(e));
@@ -108,7 +110,7 @@ int main(){
         assert(BbOverlay::AndroidTouch(finger(SDL_EVENT_FINGER_UP,.9f,.4f),true)==A::Close);
         for(float x:{.01f,.99f}) {
             assert(BbOverlay::AndroidTouch(finger(SDL_EVENT_FINGER_DOWN,x,.4f),false)==A::None);
-            assert(BbOverlay::AndroidTouch(finger(SDL_EVENT_FINGER_MOTION,x<.5f?.12f:.88f,.41f),false)==A::Open);
+            assert(BbOverlay::AndroidTouch(finger(SDL_EVENT_FINGER_MOTION,x<.5f?.12f:.88f,.41f),false)==(x<.5f?A::Open:A::None));
             BbOverlay::AndroidTouch(finger(SDL_EVENT_FINGER_UP,x,.41f),true);
         }
     }

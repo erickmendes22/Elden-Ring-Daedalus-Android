@@ -127,7 +127,7 @@ public class Launcher extends Activity {
         prefs = getSharedPreferences("launcher", MODE_PRIVATE);
         if (!prefs.getBoolean("er_defaults234",false)) {
             // Legacy 0 meant original grass. Never reinterpret it as a request for no grass.
-            prefs.edit().putBoolean("er_defaults234",true).putString("driver","er16")
+            prefs.edit().putBoolean("er_defaults234",true).putString("driver","er22")
                 .putInt("er_grass234",4096).remove("er_grass217")
                 .remove("er_profile220").remove("er_profile221").remove("er16_g8")
                 .remove("er_geometry211").remove(PatchRecipe.EldenEffect.MESH_LOD.preference)
@@ -627,7 +627,6 @@ public class Launcher extends Activity {
         });
         root.addView(touchPad);
         text(root, "Auto: show touch controls when no controller is connected.", 14, false);
-        if (!ring) note(root, "Open the menu with its button, a right-edge swipe or L3+R3.");
         if (!ring) {
             root = card(ring ? config : home, "FRAME GENERATION");
             text(root, "LSFG requires your own Lossless.dll.", 14, false);
@@ -774,7 +773,7 @@ public class Launcher extends Activity {
         button(section,er("GitHub · Source code","GitHub · Código do projeto"),v->openLink("https://github.com/erickmendes22/Elden-Ring-Daedalus-Android"));
         button(section,"YouTube · Daedalus Emulator",v->openLink("https://www.youtube.com/@daedalusemulator"));
         section=card(about,er("MENU & CONTROLS","MENU E CONTROLES"));
-        note(section,er("Open the menu with the on-screen button, swipe inward from either side or press L3 + R3.","Abra o menu pelo botão na tela, deslizando de uma borda lateral para dentro ou pressionando L3 + R3."));
+        note(section,er("Swipe right from the left edge or press L3 + R3 to open the menu.","Deslize da borda esquerda para a direita ou pressione L3 + R3 para abrir o menu."));
         text(section,er("Controls → Edit controller layout","Controles → Editar layout do controle"),15,true);
         note(section,er("Drag to move. Use two fingers to resize. Tap Apply to save the current style’s layout.","Arraste para mover. Use dois dedos para redimensionar. Toque em Aplicar para salvar o layout do estilo atual."));
         section=card(about,er("PROJECT CREDITS","CRÉDITOS DO PROJETO"));
@@ -1507,8 +1506,7 @@ public class Launcher extends Activity {
             else env[i]+="-BB_RENDER_RES\n-BB_OUTPUT_RES\n";
             if(upscale>0 && made==null)env[i]+="BB_UPSCALER=none\n";
             if (elden) {
-                env[i] += preset != null && width == 1280 && height == 720
-                        ? "BB_ELDEN_PRESENT_720=1\n" : "-BB_ELDEN_PRESENT_720\n";
+                env[i] += "-BB_ELDEN_PRESENT_720\nBB_ELDEN_PRESENT_SIZE=" + width + "x" + height + "\n";
                 boolean profile = prefs.getBoolean("er_timing239",false) ||
                         prefs.getBoolean("er_pair_timings",false);
                 env[i] += profile
@@ -1542,9 +1540,8 @@ public class Launcher extends Activity {
                 if (selection.startsWith("pkg:custom_") && selection.substring(4).matches("[A-Za-z0-9_.-]+")) {
                     pkg = new File(driversDir(),selection.substring(4));
                 } else {
-                    boolean a7 = useER17() && !selection.equals("er16-force");
-                    String bundled = a7 ? "Turnip_V41_Elden_Ring_ER17_A7XX" : ER16;
-                    String version = a7 ? "ER17" : "ER16-profile";
+                    String bundled = "Turnip_V41_Elden_Ring_ER22_A7xx_A8xx";
+                    String version = "ER22";
                     pkg = new File(driversDir(),bundled);
                     JSONObject meta = packageMeta(pkg);
                     if (meta == null || !version.equals(meta.optString("packageVersion")) ||
@@ -1557,7 +1554,7 @@ public class Launcher extends Activity {
                 String lib = checkedTurnip(pkg);
                 e.append("BB_VK_DRIVER=").append(lib).append("\nBB_VK_DRIVER_DIR=").append(pkg.getAbsolutePath()).append('\n');
             } catch (IOException ex) {
-                status(er("Select TURNIP ELDEN RING or reinstall the driver. ","Selecione TURNIP ELDEN RING ou reinstale o driver. ")+ex.getMessage());
+                status(er("Select Turnip Elden Ring or reinstall the driver. ","Selecione Turnip Elden Ring ou reinstale o driver. ")+ex.getMessage());
                 return;
             }
         } else {
@@ -1615,14 +1612,6 @@ public class Launcher extends Activity {
     }
 
     /** "turnip" (the bundled Turnip), "system", or "pkg:<folder>" (an installed package). */
-    private boolean useER17() {
-        long family = (gpuChip >>> 24) & 255;
-        if (family == 0x43 || family == 7) return true;
-        if (family != 0) return false;
-        String model = readText(new File("/sys/class/kgsl/kgsl-3d0/gpu_model"));
-        return java.util.regex.Pattern.compile("(?i)adreno[^0-9]*7[0-9]{2}(?![0-9])").matcher(model).find();
-    }
-
     private String driver() {
         String d = prefs.getString("driver", null);
         if (d == null) d = prefs.contains("turnip") ? (prefs.getBoolean("turnip", false) ? "turnip" : "system") : "auto";
@@ -1676,8 +1665,7 @@ public class Launcher extends Activity {
         boolean kgsl = new File("/dev/kgsl-3d0").exists();
         boolean turnip = hasBundledTurnip();
         List<String[]> options = new ArrayList<>();
-        options.add(new String[]{"er16",useER17() ? "TURNIP ER17 · Adreno 7xx" : "TURNIP ER16"});
-        if (useER17()) options.add(new String[]{"er16-force","TURNIP ER16"});
+        options.add(new String[]{"er22","Turnip Elden Ring"});
         File[] installed = driversDir().listFiles(File::isDirectory);
         if (installed != null) {
             java.util.Arrays.sort(installed);
@@ -1697,7 +1685,7 @@ public class Launcher extends Activity {
             RadioButton b = g.findViewById(id);
             if (b != null) prefs.edit().putString("driver", (String) b.getTag()).apply();
         });
-        String current = prefs.getString("driver", "er16");
+        String current = prefs.getString("driver", "er22");
         for (String[] o : options) {
             RadioButton b = new RadioButton(this);
             b.setText(AppLanguage.text(o[1]));
@@ -1718,7 +1706,6 @@ public class Launcher extends Activity {
         return unpackDriver(in,fallbackName,false);
     }
 
-    private static final String ER16="Turnip_V41_Elden_Ring_ER16_Profile_G8";
     private static String checkedTurnip(File dir) throws IOException {
         JSONObject meta=packageMeta(dir);
         if (meta==null || meta.optInt("minApi",0)>android.os.Build.VERSION.SDK_INT)
@@ -1839,7 +1826,7 @@ public class Launcher extends Activity {
             .setMessage(AppLanguage.text("Remove " + dir.getName() + "?"))
             .setPositiveButton("Remove", (dl, w) -> {
                 deleteTree(dir);
-                prefs.edit().putString("driver", "er16").apply();
+                prefs.edit().putString("driver", "er22").apply();
                 buildDriverList();
                 status("Removed " + dir.getName());
             })

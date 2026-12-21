@@ -95,45 +95,24 @@ if [ "$BB_GUEST_BACKEND" = FEX ] && todo fex; then
     done_step fex
 fi
 if [ "$ELDEN_RING" = 1 ]; then
-    ER16_REV=b544627958412612254794fe2589a7f235ca178e
-    ER16="$WORK/er16-$ER16_REV"
-    if [ ! -s "$ER16/driver.zip" ] || [ ! -s "$ER16/docs/license.rst" ]; then
-        echo "== Elden Ring Turnip V41 ER16"
+    ER22_REV=47e5e4ccf533cbf1c2fca4ffe1bb66d7ecd7b1a2
+    ER22="$WORK/er22-$ER22_REV"
+    if [ ! -s "$ER22/driver.zip" ] || [ ! -s "$ER22/docs/license.rst" ]; then
+        echo "== Elden Ring Turnip V41 ER22"
         (
-            trap 'tail -60 "$WORK/er16.log" >&3' ERR
+            trap 'tail -60 "$WORK/er22.log" >&3' ERR
             scratch=$(mktemp -d)
             trap 'rm -rf "$scratch"' EXIT
-            fetch_rev "$scratch/driver" https://github.com/erickmendes22/WinlatorComponents.git "$ER16_REV"
+            fetch_rev "$scratch/driver" https://github.com/erickmendes22/WinlatorComponents.git "$ER22_REV"
             fetch_rev "$scratch/recipe" https://github.com/StevenMXZ/Adreno-Tools-Drivers.git bd4d551b3bc41a97efe6f54c8314678f3ed32540
             python3 -m venv "$scratch/venv"
             export PATH="$scratch/venv/bin:$PATH"
             python3 -m pip install $MESA_PIP pyelftools
             bash "$scratch/driver/turnip-v41/build.sh" "$scratch/recipe" --profile
-            mkdir -p "$ER16/docs"
-            cp "$scratch/recipe/turnip_workdir/mesa/docs/license.rst" "$ER16/docs/"
-            cp "$scratch/driver/turnip-v41/dist/Turnip_V41_Elden_Ring_ER16-profile.zip" "$ER16/driver.zip"
-        ) 3>&2 > "$WORK/er16.log" 2>&1
-    fi
-    ER17="$WORK/er17-$ER16_REV-$(sha256sum "$ROOT/android/er17/apply.py" | cut -c1-16)"
-    if [ ! -s "$ER17/driver.zip" ] || [ ! -s "$ER17/docs/license.rst" ]; then
-        echo "== Elden Ring Turnip V41 ER17"
-        (
-            trap 'tail -60 "$WORK/er17.log" >&3' ERR
-            scratch=$(mktemp -d)
-            trap 'rm -rf "$scratch"' EXIT
-            fetch_rev "$scratch/driver" https://github.com/erickmendes22/WinlatorComponents.git "$ER16_REV"
-            fetch_rev "$scratch/recipe" https://github.com/StevenMXZ/Adreno-Tools-Drivers.git bd4d551b3bc41a97efe6f54c8314678f3ed32540
-            python3 -m venv "$scratch/venv"
-            export PATH="$scratch/venv/bin:$PATH"
-            python3 -m pip install $MESA_PIP pyelftools
-            python3 "$ROOT/android/er17/apply.py" "$scratch/driver/turnip-v41"
-            g++ -std=c++20 -O2 -DER17_TILES -I"$ROOT/gpu/shim" -I"$scratch/driver/turnip-v41" "$ROOT/tests/test_er17.cpp" -o "$scratch/test17"
-            "$scratch/test17"
-            bash "$scratch/driver/turnip-v41/build.sh" "$scratch/recipe" --profile
-            mkdir -p "$ER17/docs"
-            cp "$scratch/recipe/turnip_workdir/mesa/docs/license.rst" "$ER17/docs/"
-            cp "$scratch/driver/turnip-v41/dist/Turnip_V41_Elden_Ring_ER17_A7XX.zip" "$ER17/driver.zip"
-        ) 3>&2 > "$WORK/er17.log" 2>&1
+            mkdir -p "$ER22/docs"
+            cp "$scratch/recipe/turnip_workdir/mesa/docs/license.rst" "$ER22/docs/"
+            cp "$scratch/driver/turnip-v41/dist/Turnip_V41_Elden_Ring_ER16-profile.zip" "$ER22/driver.zip"
+        ) 3>&2 > "$WORK/er22.log" 2>&1
     fi
 elif todo turnip; then
     echo "== Turnip"
@@ -187,12 +166,11 @@ MESA_SOURCE=$WORK/mesa
 TURNIP_LIB=$WORK/turnip-android/libvulkan_freedreno.so
 if [ "$ELDEN_RING" = 1 ]; then
     TURNIP_LIB=
-    MESA_SOURCE=$ER16
+    MESA_SOURCE=$ER22
     mkdir -p "$ASSETS/drivers"
-    unzip -tq "$ER17/driver.zip"
-    cp "$ER17/driver.zip" "$ASSETS/drivers/Turnip_V41_Elden_Ring_ER17_A7XX.zip"
-    unzip -tq "$ER16/driver.zip"
-    cp "$ER16/driver.zip" "$ASSETS/drivers/Turnip_V41_Elden_Ring_ER16_Profile_G8.zip"
+    unzip -tq "$ER22/driver.zip"
+    unzip -p "$ER22/driver.zip" meta.json | python3 -c 'import json,sys; assert json.load(sys.stdin)["packageVersion"]=="ER22"'
+    cp "$ER22/driver.zip" "$ASSETS/drivers/Turnip_V41_Elden_Ring_ER22_A7xx_A8xx.zip"
 else
     bash "$HERE/fetch_gen8_driver.sh" "$ASSETS"
 fi
