@@ -134,6 +134,10 @@ public class Launcher extends Activity {
                 .remove(PatchRecipe.EldenEffect.DYNAMIC_SHADOWS.preference)
                 .remove("elden_vrs").remove("elden_vrs_cutout").apply();
         }
+        // Select the bundled V3 once on upgrade, keeping imported packages available.
+        if (!prefs.getBoolean("er22_v3_default", false)) {
+            prefs.edit().putString("driver", "er22").putBoolean("er22_v3_default", true).apply();
+        }
         if (prefs.contains("elden_patch_one_shadow_cascade"))
             prefs.edit().remove("elden_patch_one_shadow_cascade").apply();
         if (prefs.contains("er_cpu7_g8"))
@@ -1026,6 +1030,10 @@ public class Launcher extends Activity {
         return b.toString();
     }
 
+    private String preparedVersion() {
+        return PatchRecipe.preparedVersion(readText(new File(files, "elden-version.txt")));
+    }
+
     private boolean prepared() {
         String dir = folder();
         if (dir.isEmpty()) return false;
@@ -1033,10 +1041,7 @@ public class Launcher extends Activity {
             File out = g[2].isEmpty() ? files : new File(files, g[2]);
             if (!new File(out, "boot-linked.bin").isFile() || !new File(out, "content.bin").isFile()) return false;
         }
-        {
-            String gr = readText(new File(files, "elden-version.txt")).trim();
-            if (!"Elden Ring Gr 1.0.0".equals(gr) && !"Elden Ring Gr 1.17.0".equals(gr)) return false;
-        }
+        if (preparedVersion() == null) return false;
         return stamp(dir).equals(readText(new File(files, "prepared.txt")));
     }
 
@@ -1083,7 +1088,8 @@ public class Launcher extends Activity {
             homeAccessButton.setVisibility(access ? View.GONE : View.VISIBLE);
             String details = dir;
             if (problem == null) {
-                details = prepared() ? readText(new File(files,"elden-version.txt")).trim()
+                String version = preparedVersion();
+                details = version != null && prepared() ? version
                     .replace("Elden Ring Gr 1.0.0","Elden Ring 1.00")
                     .replace("Elden Ring Gr 1.17.0","Elden Ring 1.17") : "Elden Ring";
             }
@@ -1143,7 +1149,7 @@ public class Launcher extends Activity {
                 busy = false;
                 statusText.setText(AppLanguage.text(failure == null ? "The game's files are ready." : "Preparing failed: " + failure));
                 refresh();
-                if (failure == null && thenPlay) play();
+                if (failure == null && thenPlay) play(false);
             });
         }).start();
     }
@@ -1401,8 +1407,12 @@ public class Launcher extends Activity {
     }
 
     private void play() {
+        play(true);
+    }
+
+    private void play(boolean allowPrepare) {
         try {
-            launchGame();
+            launchGame(allowPrepare);
         } catch (java.io.UncheckedIOException failure) {
             LogExport.start(this);
             LogExport.startupFailure(this, "Writing the game startup files", failure);
@@ -1415,7 +1425,7 @@ public class Launcher extends Activity {
         monitor.stop();
         super.onPause();
     }
-    private void launchGame() {
+    private void launchGame(boolean allowPrepare) {
         if(!Environment.isExternalStorageManager()){requestStorageAccess();return;}
         {
             String problem = problems(folder());
@@ -1425,7 +1435,9 @@ public class Launcher extends Activity {
             }
         }
         if (!prepared()) {
-            prepare(true);
+            if (allowPrepare) prepare(true);
+            else status(er("Preparation could not be confirmed. Check the selected folder and try again.",
+                           "Não foi possível confirmar a preparação. Confira a pasta selecionada e tente novamente."));
             return;
         }
         if (extraEnv != null) prefs.edit().putString("extra_env", extraEnv.getText().toString()).apply();
@@ -1540,8 +1552,8 @@ public class Launcher extends Activity {
                 if (selection.startsWith("pkg:custom_") && selection.substring(4).matches("[A-Za-z0-9_.-]+")) {
                     pkg = new File(driversDir(),selection.substring(4));
                 } else {
-                    String bundled = "Turnip_V41_Elden_Ring_ER22_V1";
-                    String version = "ER22-V1";
+                    String bundled = "Turnip_V41_Elden_Ring_ER22_V3";
+                    String version = "ER22-V3";
                     pkg = new File(driversDir(),bundled);
                     JSONObject meta = packageMeta(pkg);
                     if (meta == null || !version.equals(meta.optString("packageVersion")) ||

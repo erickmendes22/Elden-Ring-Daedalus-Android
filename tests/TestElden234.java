@@ -16,6 +16,19 @@ public class TestElden234 {
         catch (IOException expected) {}
     }
     public static void main(String[] args) throws Exception {
+        for (boolean update : new boolean[]{false,true}) {
+            String version = update ? "Elden Ring Gr 1.17.0" : "Elden Ring Gr 1.0.0";
+            List<String> generated = new ArrayList<>();
+            PatchRecipe.addEldenLabels(generated, update);
+            if (!generated.equals(List.of(version, "pool guard")) ||
+                    !version.equals(PatchRecipe.preparedVersion(generated.get(0))))
+                throw new AssertionError(generated);
+            for (String value : List.of(version, version + " · pool guard", version + "\n"))
+                if (!version.equals(PatchRecipe.preparedVersion(value))) throw new AssertionError(value);
+        }
+        for (String invalid : new String[]{null, "", "Elden Ring Gr 1.0.0x",
+                "Elden Ring Gr 1.0.0 · pool guard extra", "Elden Ring Gr 1.18.0", "pool guard"})
+            if (PatchRecipe.preparedVersion(invalid) != null) throw new AssertionError(invalid);
         List<String> sizes=List.of("1920x1080","1280x720","960x540","854x480","640x360");
         if (!PatchRecipe.ELDEN_RESOLUTIONS.equals(sizes)) throw new AssertionError();
         for (String size:sizes) {

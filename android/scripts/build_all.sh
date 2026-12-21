@@ -95,10 +95,10 @@ if [ "$BB_GUEST_BACKEND" = FEX ] && todo fex; then
     done_step fex
 fi
 if [ "$ELDEN_RING" = 1 ]; then
-    ER22_REV=e48dca0d786722358bfdc9e0c2ed1db9b64fddb9
+    ER22_REV=2f55cf072326668c53568a8e1befd25dada83e43
     ER22="$WORK/er22-$ER22_REV"
     if [ ! -s "$ER22/driver.zip" ] || [ ! -s "$ER22/docs/license.rst" ]; then
-        echo "== Elden Ring Turnip V41 ER22 V1"
+        echo "== Elden Ring Turnip V41 ER22 V3"
         (
             trap 'tail -60 "$WORK/er22.log" >&3' ERR
             scratch=$(mktemp -d)
@@ -169,8 +169,8 @@ if [ "$ELDEN_RING" = 1 ]; then
     MESA_SOURCE=$ER22
     mkdir -p "$ASSETS/drivers"
     unzip -tq "$ER22/driver.zip"
-    unzip -p "$ER22/driver.zip" meta.json | python3 -c 'import json,sys; assert json.load(sys.stdin)["packageVersion"]=="ER22-V1"'
-    cp "$ER22/driver.zip" "$ASSETS/drivers/Turnip_V41_Elden_Ring_ER22_V1.zip"
+    unzip -p "$ER22/driver.zip" meta.json | python3 -c 'import json,sys; assert json.load(sys.stdin)["packageVersion"]=="ER22-V3"'
+    cp "$ER22/driver.zip" "$ASSETS/drivers/Turnip_V41_Elden_Ring_ER22_V3.zip"
 else
     bash "$HERE/fetch_gen8_driver.sh" "$ASSETS"
 fi

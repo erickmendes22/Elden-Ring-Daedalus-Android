@@ -81,6 +81,25 @@ final class PatchRecipe {
     private static final String SELF_100_ALT = "1df09e98d929cfda3099289812d0c34e5316eef67b1520c5d9cf63af0c1757e8";
     private static final String SELF_117 = "04fcbad91f1f88c06cbf40121b6a76afd4c8246fe5457f033d1cae7d866bedd5";
     static String eldenFailure = "";
+
+    static String eldenVersion(boolean update) {
+        return update ? "Elden Ring Gr 1.17.0" : "Elden Ring Gr 1.0.0";
+    }
+
+    static void addEldenLabels(List<String> included, boolean update) {
+        included.add(eldenVersion(update));
+        included.add("pool guard");
+    }
+
+    // Older builds persisted the first patch label, including its annotation.
+    static String preparedVersion(String saved) {
+        if (saved == null) return null;
+        String label = saved.trim();
+        for (String version : List.of(eldenVersion(false), eldenVersion(true))) {
+            if (label.equals(version) || label.equals(version + " · pool guard")) return version;
+        }
+        return null;
+    }
     static final List<String> ELDEN_RESOLUTIONS = List.of(
         "1920x1080", "1280x720", "960x540", "854x480", "640x360");
 
@@ -253,7 +272,7 @@ final class PatchRecipe {
             out.put("BBPATCH2".getBytes("US-ASCII")).putLong(base).putLong(places.size());
             for (int i=0; i<places.size(); i++)
                 out.putLong(places.get(i)[0]).putLong(places.get(i)[1]).put(contents.get(i));
-            included.add("Elden Ring " + version + " · pool guard");
+            addEldenLabels(included, update);
             if (patchResolution) included.add(width == 1280 ? "720p (Bachata Plus)" : width + "x" + height);
             if (fps60) included.add("60 FPS");
             for (EldenEffect effect : EldenEffect.values()) {
