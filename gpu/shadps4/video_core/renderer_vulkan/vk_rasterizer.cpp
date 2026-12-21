@@ -1729,32 +1729,6 @@ void Rasterizer::RunDrawPacket(void* context, const u8* data, u32 size) {
     }();
     static const bool original_feed = EldenCandidate::Standalone("BB_ELDEN_EMPTY239");
     const auto mode = EldenReady::Select();
-    if (mode == EldenReady::Off && feed && self.elden_advance && !original_feed &&
-        BbSettings::Get().elden_ring) {
-        auto& window = self.overlap;
-        if (packet.kind == PacketKind::Draw &&
-            static_cast<const GraphicsPipeline*>(packet.pipeline)->IsEldenGbuffer())
-            ++window.draws;
-        if (window.target) {
-            // Replace the synchronous starvation flush, never add a second feed.
-            if (window.Due() && !self.scheduler.IsRendering() && !self.skin_batch &&
-                !self.attachment_feedback_loop && !self.fault_process_pending &&
-                !self.runtime.HasImageBarriers() && !self.scheduler.versions.count &&
-                !self.draw_pipe->ProducerDraining() && !FrameCapture::Active() &&
-                window.Offer([&] { return self.PendingSubmissions(); },
-                             [&] { return self.scheduler.TrySubmitReady(); })) {
-                self.elden_submitted = true;
-                self.elden_first_feed = window.draws;
-                if (BbStats::Enabled()) {
-                    self.feed_total.fetch_add(1, std::memory_order_relaxed);
-                    self.feed_draws.fetch_add(window.draws, std::memory_order_relaxed);
-                    self.overlap_hits.fetch_add(1, std::memory_order_relaxed);
-                }
-                BbStats::midframe_flushes.fetch_add(1, std::memory_order_relaxed);
-            }
-            return;
-        }
-    }
     if (mode != EldenReady::Off && feed && BbSettings::Get().elden_ring &&
         self.elden_advance && !original_feed) {
         auto& batch = self.ready_batch;
@@ -1936,8 +1910,6 @@ void Rasterizer::PrintPipeStats() {
         pending_probes = pending_hits = 0;
         std::printf("Elden full shadows: %u early feeds over %.2f s\n",
                     elden_early_feeds.exchange(0), seconds);
-        std::printf("Elden overlap over %.1f s: %u accepted / %u eligible\n",
-                    seconds, overlap_hits.exchange(0), overlap_frames.exchange(0));
         const auto feeds = feed_total.exchange(0);
         const auto draws = feed_draws.exchange(0);
         std::printf("Elden geometry over %.1f s: %u submissions, %u draining, %u open, %.1f draws at feed\n",
@@ -3995,15 +3967,6 @@ void Rasterizer::OnSubmit() {
                (!legacy || *legacy != '1');
     }();
     elden_advance = advance && !old_window;
-    const bool paired = EldenPair::Enabled();
-    if (!paired) {
-        EldenOverlap::geometry.store((overlap.draws << 1) | unsigned(overlap.sent),
-                                     std::memory_order_relaxed);
-    }
-    const bool selected = paired ? EldenPair::Use() : EldenOverlap::use.load(std::memory_order_relaxed);
-    overlap.Begin(elden_advance && selected && scheduler.IsRecordingDeferred());
-    if (overlap.target && BbStats::Enabled())
-        overlap_frames.fetch_add(1, std::memory_order_relaxed);
     elden_next_probe = old_window ? 384 : 288;
     elden_closed_probe = 96;
     elden_submitted = false;

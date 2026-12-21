@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "elden_pair.h"
-#include "elden_overlap.h"
 #include "video_core/renderer_vulkan/elden_gpu_trail.h"
 #include <thread>
 #include <chrono>
@@ -986,10 +985,6 @@ bool Scheduler::SubmitExecution(SubmitInfo& info, bool automatic) {
     }
 #endif
 
-    // A sparse bind and its submission must remain one queue transaction.
-    const bool independent = !defer && on_submit && queue_work_pending &&
-        BbSettings::Get().elden_ring && !queue_work_pending() &&
-        (EldenPair::Enabled() ? EldenPair::Use() : EldenOverlap::use.load(std::memory_order_relaxed));
     if (on_submit) {
         on_submit(info);
     }
@@ -1050,16 +1045,10 @@ bool Scheduler::SubmitExecution(SubmitInfo& info, bool automatic) {
         PopPendingOperations();
         return true;
     }
-    // Only this scheduler owns these commands. Allow an already submitted
-    // frame to present during recording and upload completion.
-    const bool local_finish = independent && !info.num_wait_semas &&
-        !info.num_signal_semas && !info.fence && !queue_work_pending();
-    if (local_finish) lk.unlock();
     SyncRecording();
     // Guest memory copies into staging read by this submission (copy threads).
     WaitHostCopies();
     Check(current_cmdbuf.end());
-    if (local_finish) lk.lock();
     QueueSubmit(current_cmdbuf, info, signal_value);
     // Match SubmitRecorded: present and other schedulers need the queue,
     // not this scheduler's timeline refresh, command pool or pending callbacks.
