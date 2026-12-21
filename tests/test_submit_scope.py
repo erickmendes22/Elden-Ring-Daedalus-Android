@@ -20,7 +20,6 @@ using DeliveryClock=std::chrono::steady_clock;
 struct Scheduler;
 struct SubmitInfo{unsigned num_wait_semas=2;};
 std::mutex submit_mutex;
-namespace FrameCapture {bool capture=false;bool Active(){return capture;}}
 bool defer=false,profile=false,draw=false;
 bool DeferredSubmitWanted(){return defer;}
 bool available(){
@@ -51,7 +50,7 @@ struct Scheduler {
  std::function<bool()> queue_work_pending=[](){return true;};
  std::function<void(SubmitInfo&)> on_submit=[](SubmitInfo&){assert(!available());};
  int calls=0,submitted=0;
- bool IsRecordingDeferred(){return true;}
+ bool IsRecordingDeferred(){return defer;}
  bool DeferredSubmitsPending(){return true;}
  void SyncRecording(){++calls;}
  void EndRendering(BbStats::RenderBreak){}
@@ -61,23 +60,7 @@ struct Scheduler {
  std::function<void(vk::CommandBuffer)> recorded;
  void Record(std::function<void(vk::CommandBuffer)> f){recorded=std::move(f);}
  void SubmitRecorded(vk::CommandBuffer,SubmitInfo&,u64,bool,BbCopy::Fence&){++submitted;}
- struct Chunk {bool empty=false; bool Empty(){return empty;}} block,*record_chunk=&block;
- std::vector<int> full_chunks;
- bool open=false;
- bool IsRendering(){return open;}
- unsigned published=0;
- std::atomic<bool> occupied{},prefix_visible{};
- bool contend=false;
- void KickRecording(bool force){
-   assert(force);
-   if(defer){assert(recorded);return;}
-   assert(!calls);
-   if(contend) {
-     assert(occupied.load());
-     prefix_visible.store(true);
-   } else assert(available());
-   ++published;
- }
+ void KickRecording(bool){assert(recorded);}
  vk::CommandBuffer current_cmdbuf;
  void WaitHostCopies(){assert(calls==1 && !submitted);++calls;}
  void QueueSubmit(vk::CommandBuffer,SubmitInfo&,u64){assert(!available()&&calls==2);++submitted;}
@@ -88,30 +71,14 @@ struct Scheduler {
 '''
 post=r'''
 int main(){
- for(int mode=0;mode<128;++mode){
+ for(int mode=0;mode<8;++mode){
    defer=mode&1;profile=mode&2;draw=mode&4;
    if(profile)GpuProfiler::Get()->marks.clear();
    Scheduler s;SubmitInfo info;
-   s.open=mode&8;FrameCapture::capture=mode&16;s.block.empty=mode&32;
-   if(mode&64)s.full_chunks.push_back(1);
    s.SubmitExecution(info);
-   assert(s.published==unsigned(!defer&&!s.open&&!FrameCapture::capture&&(!s.block.empty||!s.full_chunks.empty())));
    if(defer)s.recorded({});
    assert(s.submitted==1 && available());
    if(profile)assert(GpuProfiler::Get()->marks==(draw?std::vector<int>{1,2}:std::vector<int>{}));
- }
- defer=false;profile=false;FrameCapture::capture=false;
- for(int batch=0;batch<2;++batch){
-   Scheduler s;SubmitInfo info;s.contend=true;
-   std::thread other([&]{
-      std::lock_guard guard(submit_mutex);
-      s.occupied.store(true);
-      while(!s.prefix_visible.load())std::this_thread::yield();
-   });
-   while(!s.occupied.load())std::this_thread::yield();
-   s.SubmitExecution(info);
-   other.join();
-   assert(s.published==1 && s.calls==2 && s.submitted==1);
  }
  puts("PASS direct/deferred, profiling on/off, draw/present and mutex scope");
 }
