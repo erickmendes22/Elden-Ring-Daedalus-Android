@@ -22,6 +22,7 @@
 #include "bbport_settings.h"
 #include "bbport_owner_wait.h"
 #include "video_core/renderer_vulkan/vk_gpu_profiler.h"
+#include "video_core/renderer_vulkan/vk_frame_capture.h"
 #include "bbport_toggles.h"
 #include "common/assert.h"
 #include "common/debug.h"
@@ -926,6 +927,15 @@ void Scheduler::SubmitExecution(SubmitInfo& info) {
         // The submit callback's sparse binds go to the queue now: earlier deferred
         // submissions reach it first, as before.
         SyncRecording();
+    }
+    // A closed prefix can run while another scheduler owns the queue or
+    // while on_submit prepares the final barriers and sparse binds. Only
+    // publish CPU commands here. The tick, callbacks and Vulkan submission
+    // stay under submit_mutex, and SyncRecording drains both parts below.
+    if (!defer && on_submit && IsRecordingDeferred() && !IsRendering() &&
+        BbSettings::Get().elden_ring && !FrameCapture::Active() &&
+        (!full_chunks.empty() || !record_chunk->Empty())) {
+        KickRecording(true);
     }
     std::unique_lock lk{submit_mutex};
     // bbport: BB_SUBMIT_THREADS=1 names each thread that submits through this scheduler (once).
