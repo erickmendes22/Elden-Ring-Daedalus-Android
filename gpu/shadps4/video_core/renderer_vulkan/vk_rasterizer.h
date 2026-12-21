@@ -372,6 +372,7 @@ private:
     friend class VideoCore::BufferCache;
 
     const Instance& instance;
+    bool order_scene_depth{};
     Scheduler& scheduler;
 
 public:

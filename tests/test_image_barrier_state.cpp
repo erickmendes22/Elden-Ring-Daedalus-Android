@@ -533,7 +533,41 @@ static void D16StoreReuse() {
     }
 }
 
+static void SceneDepthReuse() {
+    using namespace Vulkan::EldenDepth;
+    static_assert(NeedsSceneOrder(0x5143, 0x43051401, ""));
+    static_assert(NeedsSceneOrder(0x5143, 0x44050001, ""));
+    static_assert(NeedsSceneOrder(0x5143, 0, "Turnip Adreno (TM) 830"));
+    static_assert(NeedsSceneOrder(0x5143, 0, "Adreno 750"));
+    static_assert(!NeedsSceneOrder(0x5143, 0, "Turnip Adreno (TM) 840"));
+    static_assert(!NeedsSceneOrder(0x5143, 0, "Adreno 8300"));
+    static_assert(!NeedsSceneOrder(0, 0, "Adreno 750"));
+    static_assert(TrackScope(false, true, false, vk::Format::eD16Unorm));
+    static_assert(!TrackScope(false, true, true, vk::Format::eD32SfloatS8Uint));
+    for (auto format : {vk::Format::eD16Unorm, vk::Format::eD32Sfloat,
+                        vk::Format::eD32SfloatS8Uint}) {
+        for (bool color : {false, true}) {
+            Machine m;
+            m.resources = {1, 1};
+            const auto depth = StoreDependency();
+            Request req{Layout::eDepthStencilAttachmentOptimal, depth.dstAccessMask,
+                        DepthStages, {}};
+            Stores<vk::Image> scopes;
+            const auto target = TrackScope(true, true, color, format) ? m.image : vk::Image{};
+            m.New(req);
+            assert(!scopes.Begin(target, true));
+            m.barriers.clear();
+            m.New(req);
+            assert(m.barriers.empty());
+            assert(scopes.Begin(target, true));
+            assert(scopes.Begin(target, false));
+            assert(!scopes.Begin(target, false));
+        }
+    }
+}
+
 int main() {
+    SceneDepthReuse();
     D16StoreReuse();
     PolicyAndRenderState();
     PendingAndHazards();
