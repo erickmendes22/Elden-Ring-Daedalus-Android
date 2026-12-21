@@ -11,9 +11,18 @@ constexpr Size Parse(const char* env) {
     if (s=="1920x1080") return {1920,1080};
     if (s=="1280x720") return {1280,720};
     if (s=="960x540") return {960,540};
+    if (s=="832x468") return {832,468};
     if (s=="854x480") return {854,480};
     if (s=="640x360") return {640,360};
     return {};
+}
+// ImGui is blended into the presentation target after the game. Keep the
+// same UI pixel density as the 720p preset even with a smaller game frame.
+// This never changes GameExtent, the render targets or SDL input coordinates.
+constexpr Size Composition(Size game) {
+    if (!game.w || !game.h || game.h >= 720) return game;
+    const auto width = (std::uint64_t(game.w) * 720 + game.h) / (2 * game.h) * 2;
+    return {U(width), 720};
 }
 // Match the panel aspect using only black padding. Android maps the
 // surface to the physical window. A stretched surface needs no padding.

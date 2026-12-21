@@ -431,7 +431,8 @@ bool Swapchain::SetSurfaceProperties() {
     if (BbSettings::Get().elden_ring) {
         const auto game = EldenOutput::Parse(std::getenv("BB_ELDEN_PRESENT_SIZE"));
         game_stretch = BbSettings::Get().fullscreen.load();
-        const auto output = EldenOutput::Surface(game, {extent.width,extent.height}, game_stretch);
+        const auto output = EldenOutput::Surface(EldenOutput::Composition(game),
+                                                 {extent.width, extent.height}, game_stretch);
         if (output.w && output.h) {
             game_extent = vk::Extent2D{game.w,game.h};
             ui_extent = extent;
