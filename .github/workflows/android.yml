@@ -77,7 +77,7 @@ jobs:
           label='Elden Ring Daedalus'
           version=$(cat android/ELDEN_RING_VERSION)
           IFS=. read -r major minor patch <<< "$version"
-          code=$((111013 + 10000 * major + 100 * minor + patch))
+          code=$((111014 + 10000 * major + 100 * minor + patch))
           artifact="Elden-Ring-Daedalus-$version"
           "$SDK/build-tools/35.0.1/apksigner" verify --verbose --print-certs "$apk" > dist/signature.txt
           "$SDK/build-tools/35.0.1/aapt2" dump badging "$apk" > dist/package.txt
@@ -153,6 +153,9 @@ jobs:
           g++ -std=c++20 -O2 -Wall -Wextra -Werror -Igpu/shadps4 tests/test_elden_perf.cpp -o "$RUNNER_TEMP/elden-perf-test"
           "$RUNNER_TEMP/elden-perf-test"
           python3 tests/test_elden_log_comparison.py
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -fsanitize=undefined -Igpu/shadps4 tests/test_elden_overlap.cpp -o "$RUNNER_TEMP/elden-overlap-test"
+          "$RUNNER_TEMP/elden-overlap-test"
+          python3 tests/test_submit_scope.py
           g++ -std=c++20 -O2 -Wall -Wextra -Werror -Igpu/shadps4 tests/test_elden_sparse.cpp -o "$RUNNER_TEMP/elden-sparse-test"
           "$RUNNER_TEMP/elden-sparse-test"
           g++ -std=c++20 -O2 -Wall -Wextra -Werror -Igpu/shadps4 tests/test_elden_submit.cpp -o "$RUNNER_TEMP/elden-submit-test"

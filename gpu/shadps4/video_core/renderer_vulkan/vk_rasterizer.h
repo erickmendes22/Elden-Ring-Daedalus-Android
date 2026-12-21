@@ -4,6 +4,7 @@
 #pragma once
 #include "er223_pending.h"
 #include "elden_ready.h"
+#include "elden_overlap.h"
 #include "elden_scalar_writes.h"
 #include "elden_instance_range.h"
 #include <chrono>
@@ -572,6 +573,8 @@ private:
     // Written by stage B, reset only after DrainDrawPipe.
     u32 delivery_probe = 48;
     std::atomic<unsigned> delivery_advanced{};
+    EldenOverlap::Window overlap;
+    std::atomic<u32> overlap_frames{}, overlap_hits{};
     u32 elden_geometry = 0, elden_next_probe = 384;
     u32 elden_closed_probe = 192;
     EldenReady::State ready_batch{};

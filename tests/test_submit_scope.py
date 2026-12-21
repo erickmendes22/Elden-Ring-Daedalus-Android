@@ -18,7 +18,9 @@ pre=r'''
 using u64=uint64_t;
 using DeliveryClock=std::chrono::steady_clock;
 struct Scheduler;
-struct SubmitInfo{unsigned num_wait_semas=2;};
+namespace EldenPair {bool Enabled(){return false;}bool Use(){return true;}}
+namespace EldenOverlap {std::atomic<bool> use{true};}
+struct SubmitInfo{unsigned num_wait_semas=2,num_signal_semas=0;bool fence=false;};
 std::mutex submit_mutex;
 bool defer=false,profile=false,draw=false;
 bool DeferredSubmitWanted(){return defer;}
@@ -65,7 +67,8 @@ struct Scheduler {
  void SubmitRecorded(vk::CommandBuffer,SubmitInfo&,u64,bool,BbCopy::Fence&){++submitted;}
  void KickRecording(bool){assert(recorded);}
  vk::CommandBuffer current_cmdbuf;
- void WaitHostCopies(){assert(calls==1 && !submitted);++calls;}
+ bool local=false;
+ void WaitHostCopies(){assert(available()==local);assert(calls==1 && !submitted);++calls;}
  void QueueSubmit(vk::CommandBuffer,SubmitInfo&,u64){assert(!available()&&calls==2);++submitted;}
  void AllocateWorkerCommandBuffers(){assert(available()&&submitted==1);}
  void PopPendingOperations(){assert(available());}
@@ -82,6 +85,15 @@ int main(){
    if(defer)s.recorded({});
    assert(s.submitted==1 && available());
    if(profile)assert(GpuProfiler::Get()->marks==(draw?std::vector<int>{1,2}:std::vector<int>{}));
+ }
+ defer=false;profile=false;draw=true;
+ for(unsigned mask=0;mask<32;mask++){
+   Scheduler s;SubmitInfo info{mask&1,mask&2,bool(mask&4)};
+   bool sparse=mask&8;
+   s.queue_work_pending=[&]{return sparse;};
+   s.on_submit=[&](SubmitInfo&){assert(!available());sparse=mask&16;};
+   s.local=!mask;
+   assert(s.SubmitExecution(info)&&s.submitted==1);
  }
  defer=true;profile=false;draw=true;
  for(unsigned mask=0;mask<64;mask++){
