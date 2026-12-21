@@ -128,7 +128,7 @@ public class Launcher extends Activity {
         if (!prefs.getBoolean("er_defaults234",false)) {
             // Legacy 0 meant original grass. Never reinterpret it as a request for no grass.
             prefs.edit().putBoolean("er_defaults234",true).putString("driver","er22")
-                .putInt("er_grass234",4096).remove("er_grass217")
+                .putInt("er_grass234",EldenGrass.ORIGINAL).remove("er_grass217")
                 .remove("er_profile220").remove("er_profile221").remove("er16_g8")
                 .remove("er_geometry211").remove(PatchRecipe.EldenEffect.MESH_LOD.preference)
                 .remove(PatchRecipe.EldenEffect.DYNAMIC_SHADOWS.preference)
@@ -514,7 +514,7 @@ public class Launcher extends Activity {
             LinearLayout detail=card(patches,er("WORLD DETAIL","DETALHES DO CENÁRIO"));
             final String title=er("Grass density","Densidade da grama")+"  ·  ";
             final String[] grassLabels={er("Default","Padrão"),
-                er("Reduced","Reduzida")};
+                er("Reduced","Reduzida")+" · 2048"};
             Button grassButton=button(detail,title+grassLabels[EldenGrass.LEVELS.indexOf(grassLimit())],null);
             grassButton.setOnClickListener(v -> new ExpeditionDialog(this)
                 .setTitle(er("Grass density","Densidade da grama"))
@@ -754,7 +754,7 @@ public class Launcher extends Activity {
     }
 
     private int grassLimit() {
-        int value=prefs.getInt("er_grass234",4096);
+        int value=prefs.getInt("er_grass234",EldenGrass.ORIGINAL);
         return EldenGrass.normalize(value);
     }
 

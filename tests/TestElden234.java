@@ -27,18 +27,25 @@ public class TestElden234 {
             if (!"1280x720".equals(PatchRecipe.eldenResolution(old))) throw new AssertionError(old);
         for (PatchRecipe.EldenEffect effect:PatchRecipe.EldenEffect.values())
             if ("elden_patch_one_shadow_cascade".equals(effect.preference)) throw new AssertionError();
-        if(!EldenGrass.LEVELS.equals(List.of(4096,2048))) throw new AssertionError();
-        for(int n:new int[]{4096,2048}) {
+        if(!EldenGrass.LEVELS.equals(List.of(0,2048))) throw new AssertionError();
+        var effects=EnumSet.of(PatchRecipe.EldenEffect.DOF,PatchRecipe.EldenEffect.GRASS_LIMIT);
+        var original=EldenGrass.selectEffects(effects,EldenGrass.ORIGINAL);
+        if(!original.equals(EnumSet.of(PatchRecipe.EldenEffect.DOF)) ||
+           !EldenGrass.selectEffects(original,2048).equals(effects)) throw new AssertionError();
+        for(long address:new long[]{PatchRecipe.GRASS_100,PatchRecipe.GRASS_117}) {
+            int n=2048;
             byte[] p=patch();
+            ByteBuffer.wrap(p).order(ByteOrder.LITTLE_ENDIAN).putLong(24,address-0x400000);
+            byte[] before=p.clone();
             if(!EldenGrass.setLimit(p,n)||ByteBuffer.wrap(p).order(ByteOrder.LITTLE_ENDIAN).getInt(41)!=n||
-               !Arrays.equals(Arrays.copyOf(p,41),Arrays.copyOf(patch(),41))) throw new AssertionError();
+               !Arrays.equals(Arrays.copyOf(p,41),Arrays.copyOf(before,41))) throw new AssertionError();
         }
-        for(int n:new int[]{-1,0,1,16384,8192}) if(EldenGrass.setLimit(patch(),n)) throw new AssertionError();
+        for(int n:new int[]{-1,0,1,4096,16384,8192}) if(EldenGrass.setLimit(patch(),n)) throw new AssertionError();
         for(int n:new int[]{-1,0,16384,4096,8192,2048})
-            if (EldenGrass.normalize(n)!=(n==2048 ? 2048 : 4096)) throw new AssertionError();
+            if (EldenGrass.normalize(n)!=(n==2048 ? 2048 : 0)) throw new AssertionError();
         for(int i:new int[]{0,8,16,24,32,40,41}){
             byte[] p=patch(); p[i]^=1;
-            if(EldenGrass.setLimit(p,4096)) throw new AssertionError(i);
+            if(EldenGrass.setLimit(p,2048)) throw new AssertionError(i);
         }
         for(int len=0;len<45;len++) if(EldenGrass.setLimit(Arrays.copyOf(patch(),len),2048)) throw new AssertionError();
         File dir=Files.createTempDirectory("er-driver").toFile();

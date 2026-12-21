@@ -939,7 +939,11 @@ std::pair<const Buffer*, u64> BufferCache::ObtainBuffer(VAddr device_addr, u32 s
         const char* value = std::getenv("BB_ELDEN_STREAM_INPUTS");
         return !value || *value != '0';
     }();
-    const bool snapshot_input = mesh_input && BbSettings::Get().elden_ring && dense_arenas && !is_written && !is_texel_buffer;
+    // A private destination does not pin the guest source. Capture index,
+    // vertex and dynamic G-buffer data at bind time, including spill slices.
+    const bool snapshot_input = BbSettings::Get().elden_ring &&
+        EldenCoherence::Snapshot(dense_arenas, !is_written && !is_texel_buffer, mesh_input,
+                                 stream_scene_data && size > STREAM_THRESHOLD && size <= 64_KB);
     mesh_input = mesh_input && stream_inputs && !is_written && !is_texel_buffer &&
                  BbSettings::Get().elden_ring;
     static const bool hot_slices=Er210::Enabled("BB_ELDEN_DYNAMIC_SLICES");
@@ -1132,12 +1136,12 @@ std::pair<const Buffer*, u64> BufferCache::ObtainBuffer(VAddr device_addr, u32 s
             // For read-only compute inputs use the same fenced worker queue as
             // the arena staging upload. Do not defer a vertex snapshot.
             static const bool async_slice = Er210::Enabled("BB_ELDEN_ASYNC_SLICE");
-            const bool pooled = ((mesh && pool_input) ||
-                (slice && compute_read && async_slice && !snapshot_input)) && parallel_material &&
+            const bool pooled = !snapshot_input && ((mesh && pool_input) ||
+                (slice && compute_read && async_slice)) && parallel_material &&
                 stream_buffer.is_coherent && scheduler.IsRecordingDeferred() &&
                 !BbToggle::Disabled(BbToggle::PoolSmallCopies) && BbCopy::Enabled();
             if (pooled) Er210::stats.pool_bytes+=size;
-            if ((mesh || (slice && (snapshot_input || compute_read))) && !pooled) {
+            if ((snapshot_input || mesh || (slice && compute_read)) && !pooled) {
                 ++Er210::stats.snapshots;
                 Er210::stats.copied+=size;
                 // A cloth update may recycle this mapped source before the worker runs.
@@ -1204,7 +1208,7 @@ std::pair<const Buffer*, u64> BufferCache::ObtainBuffer(VAddr device_addr, u32 s
         }
         // bbport: the guest data is copied on a copy thread, started now; submission and
         // guest-visible fences wait for it (Scheduler::WaitHostCopies).
-        // Only vertex/index ranges require an immediate immutable slice.
+        // Keep volatile graphics inputs out of both deferred copy paths.
         if (!snapshot_input && !stream_buffer.mapped_data.empty() &&
             !BbToggle::Disabled(BbToggle::DeferredStreamCopies)) {
             if (const auto offset = stream_buffer.Reserve(size, alignment)) {

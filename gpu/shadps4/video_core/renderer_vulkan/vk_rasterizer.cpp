@@ -4701,8 +4701,8 @@ void Rasterizer::ResolveIndexBuffer(u32 index_offset) {
     const auto [buffer, offset] =
         buffer_cache.ObtainBuffer(index_address, index_buffer_size, false, false, false,
             !force_ib_upload && !ForceUploadVs(true) && BbSettings::Get().elden_ring &&
-            index_buffer_size > VideoCore::BufferCache::STREAM_THRESHOLD &&
-            memory->ClampRangeSize(index_address, index_buffer_size) == index_buffer_size,
+            (index_buffer_size <= VideoCore::BufferCache::STREAM_THRESHOLD ||
+             memory->ClampRangeSize(index_address, index_buffer_size) == index_buffer_size),
             !FrameCapture::Active());
     if (!(BbSettings::Get().elden_ring && Er210::Fast() && buffer==&buffer_cache.GetStreamBuffer())) {
         needs_barrier |= runtime.IsBufferAccessed(buffer, offset, index_buffer_size);
