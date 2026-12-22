@@ -58,6 +58,8 @@ public:
 
 private:
     ComputePipelineKey compute_key;
+public:
+    u64 CaptureKey() const noexcept { return compute_key.value; }
 };
 
 } // namespace Vulkan

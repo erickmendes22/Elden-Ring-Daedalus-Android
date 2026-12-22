@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright 2025-2026 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "elden_capture_spv.h"
+#include "common/hash.h"
 #include "common/serdes.h"
 #include "common/shader_cache_version.h"
 #include "core/emulator_settings.h"
@@ -307,6 +309,10 @@ bool PipelineCache::LoadPipelineStage(Serialization::Archive& ar, size_t stage) 
         } else {
             module = CompileSPV(spv, instance.GetDevice());
         }
+    }
+    if (BbSettings::Get().elden_ring) {
+        const u64 hash = it_pgm.value()->info.pgm_hash;
+        CaptureSpv::modules.Remember({hash, HashCombine(hash, u64(perm_idx))}, spv);
     }
     // Report the actual cached module, not zero-initialized effects metadata.
     if(BbSettings::Get().elden_ring && it_pgm.value()->info.hw_stage==Shader::HwStage::Fragment)

@@ -21,7 +21,7 @@ VERSION_FILE="$HERE/../../../ELDEN_RING_VERSION"
 VERSION=$(tr -d '[:space:]' < "$VERSION_FILE")
 V1=${VERSION%%.*} V3=${VERSION##*.} V2=${VERSION#*.}
 V2=${V2%.*}
-VERSION_CODE=$((111014 + V1 * 10000 + V2 * 100 + V3))
+VERSION_CODE=$((111015 + V1 * 10000 + V2 * 100 + V3))
 LINK_EXTRA=(--version-name "$VERSION" --version-code "$VERSION_CODE" --replace-version)
 rm -rf "$W"; mkdir -p "$W/classes" "$W/lib/arm64-v8a" "$W/assets"
 cp "$HERE/../../../localization/strings.json" "$W/assets/translations.json"

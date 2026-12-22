@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "elden_capture_spv.h"
 #include "video_core/renderer_vulkan/vk_frame_capture.h"
 
 #include <algorithm>
@@ -23,6 +24,10 @@ struct Target {
     bool operator==(const Target&) const = default;
 };
 
+struct ShaderUse {
+    CaptureSpv::Key first, second;
+    u32 x,y,z;
+};
 struct Entry {
     bool compute{};
     std::vector<Target> colors;
@@ -34,6 +39,7 @@ struct Entry {
     std::string note;
     std::vector<std::string> buffers; ///< dumped constants, per draw
     std::vector<std::string> bindings;
+    std::vector<ShaderUse> uses;
 };
 
 // GPU thread only.
@@ -145,7 +151,28 @@ void Write(VAddr presented) {
             std::fprintf(f, "%s\n", b.c_str());
         }
     }
-    std::fclose(f);
+    std::map<CaptureSpv::Key,bool> used;
+    index=0;
+    for (const auto& e : entries) {
+        for (const auto& op : e.uses) {
+            std::fprintf(f,"USE1 %u %c %016llx %016llx %016llx %016llx %u %u %u\n",
+                index,e.compute?'C':'G',(unsigned long long)op.first.first,
+                (unsigned long long)op.first.second,(unsigned long long)op.second.first,
+                (unsigned long long)op.second.second,op.x,op.y,op.z);
+            if (op.first.first) used.emplace(op.first,true);
+            if (op.second.first) used.emplace(op.second,true);
+        }
+        ++index;
+    }
+    unsigned missing=0;
+    for (const auto& item : used)
+        missing+=!CaptureSpv::modules.Write(f,item.first);
+    std::fprintf(f,"END1 %zu %u\n",used.size(),missing);
+    const bool failed=std::ferror(f)!=0;
+    if (std::fclose(f)!=0 || failed) {
+        std::remove(temporary.c_str());
+        return;
+    }
     std::error_code ec;
     std::filesystem::rename(temporary, path, ec);
     if (ec) {
@@ -293,7 +320,7 @@ void FrameCapture::BeginPass(const VideoCore::ImageInfo* const* colors, u32 num_
     pass_open = true;
 }
 
-void FrameCapture::Draw(u64 vs_hash, u64 ps_hash, u32 num_indices, u32 num_instances) {
+void FrameCapture::Draw(u64 vs_hash, u64 ps_hash, u32 num_indices, u32 num_instances, u64 vs_key, u64 ps_key) {
     if (state.load(std::memory_order_relaxed) != Recording || entries.empty() ||
         entries.back().compute) {
         return;
@@ -301,13 +328,14 @@ void FrameCapture::Draw(u64 vs_hash, u64 ps_hash, u32 num_indices, u32 num_insta
     auto& e = entries.back();
     ++e.draws;
     e.indices += u64(num_indices) * std::max(num_instances, 1u);
+    e.uses.push_back({{vs_hash,vs_key},{ps_hash,ps_key},num_indices,num_instances,0});
     AddShader(e, vs_hash);
     AddShader(e, ps_hash);
     AddSampled(e);
     AddBuffers(e);
 }
 
-void FrameCapture::Dispatch(u64 cs_hash, u32 x, u32 y, u32 z) {
+void FrameCapture::Dispatch(u64 cs_hash, u32 x, u32 y, u32 z, u64 cs_key) {
     if (state.load(std::memory_order_relaxed) != Recording) {
         pending_sampled.clear();
         pending_buffers.clear();
@@ -320,6 +348,7 @@ void FrameCapture::Dispatch(u64 cs_hash, u32 x, u32 y, u32 z) {
         entries.push_back({.compute = true, .draws = 1, .shaders = {cs_hash}});
         entries.back().note = std::format("groups {}x{}x{}", x, y, z);
     }
+    entries.back().uses.push_back({{cs_hash,cs_key},{},x,y,z});
     AddSampled(entries.back());
     AddBuffers(entries.back());
     pass_open = false;

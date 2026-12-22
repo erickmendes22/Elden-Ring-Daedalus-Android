@@ -1,3 +1,4 @@
+#include "elden_capture_spv.h"
 #include "elden211.h"
 #include "elden_effects.h"
 #include <cstdlib>
@@ -1062,6 +1063,8 @@ std::tuple<vk::ShaderModule, bool, bool> PipelineCache::CompileModule(
     }
 
     if (!is_patched && !Shader::Backend::SPIRV::IsForcedShader(info.pgm_hash)) {
+        if (BbSettings::Get().elden_ring)
+            CaptureSpv::modules.Remember({info.pgm_hash, HashCombine(u64(info.pgm_hash), u64(perm_idx))}, spv);
         RememberEldenModule(module, spv, info.hw_stage, u32(info.pgm_hash));
         if(BbSettings::Get().elden_ring && info.hw_stage==HwStage::Fragment)
             Shader::EldenDiagnostics::Report(u32(info.pgm_hash),spv,

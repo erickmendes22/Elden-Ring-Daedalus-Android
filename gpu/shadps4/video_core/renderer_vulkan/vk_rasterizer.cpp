@@ -2362,7 +2362,9 @@ bool Rasterizer::HandleEldenEffects(const GraphicsPipeline* pipeline) {
         if (src) {
             FrameCapture::Sampled(src->info, false);
         }
-        FrameCapture::Draw(vs, ps->pgm_hash, 3, 1);
+        FrameCapture::Draw(vs, ps->pgm_hash, 3, 1,
+            pipeline->GetGraphicsKey().stage_hashes[u32(Shader::SwStage::Vertex)],
+            pipeline->GetGraphicsKey().stage_hashes[u32(Shader::SwStage::Fragment)]);
         FrameCapture::Note(clear_fog ? "neutral noise fog intermediate" : "current HDR without history");
     }
     static bool reported_fog_clear = false, reported_noise_clear = false, reported_resolve = false;
@@ -3180,7 +3182,9 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
     }
     if (FrameCapture::Active()) {
         const auto* ps = pipeline->GetStages()[u32(Shader::SwStage::Fragment)];
-        FrameCapture::Draw(vs_info.pgm_hash, ps ? ps->pgm_hash : 0, num_indices, num_instances);
+        FrameCapture::Draw(vs_info.pgm_hash, ps ? ps->pgm_hash : 0, num_indices, num_instances,
+            pipeline->GetGraphicsKey().stage_hashes[u32(Shader::SwStage::Vertex)],
+            pipeline->GetGraphicsKey().stage_hashes[u32(Shader::SwStage::Fragment)]);
         if (const auto& bc = regs.blend_control[0]; bc.enable && regs.color_buffers[0]) {
             char note[128];
             std::snprintf(note, sizeof(note), "\n  blend ps %08x idx %u: src %u dst %u func %u z %u%u",
@@ -3827,7 +3831,7 @@ void Rasterizer::DispatchRecord(const ComputePipeline* pipeline) {
         dim_x * (cs.cs_split_safe ? PipelineCache::CsSplitRequest(cs.pgm_hash, cs_program) : 1);
     if (instance_trace.output && host_dim_x!=45) instance_trace.eligible_shape=false;
     if (FrameCapture::Active()) {
-        FrameCapture::Dispatch(cs.pgm_hash, dim_x, dim_y, dim_z);
+        FrameCapture::Dispatch(cs.pgm_hash, dim_x, dim_y, dim_z, pipeline->CaptureKey());
     }
     // bbport diagnosis: BB_FULL_BARRIER=1 — every dispatch is followed by a barrier from all
     // commands to all commands (a missing compute -> later read dependency shows as gone);
