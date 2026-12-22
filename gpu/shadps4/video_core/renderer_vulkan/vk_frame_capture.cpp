@@ -156,10 +156,10 @@ void Write(VAddr presented) {
     for (const auto& e : entries) {
         for (const auto& op : e.uses) {
             std::fprintf(f,"USE1 %u %c %016llx %016llx %016llx %016llx %u %u %u\n",
-                index,e.compute?'C':'G',(unsigned long long)op.first.first,
+                index,e.compute?(op.first.second?'C':'H'):'G',(unsigned long long)op.first.first,
                 (unsigned long long)op.first.second,(unsigned long long)op.second.first,
                 (unsigned long long)op.second.second,op.x,op.y,op.z);
-            if (op.first.first) used.emplace(op.first,true);
+            if (op.first.first && op.first.second) used.emplace(op.first,true);
             if (op.second.first) used.emplace(op.second,true);
         }
         ++index;
