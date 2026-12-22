@@ -108,13 +108,12 @@ public:
                     // modified. If we need to flush the flush function is going to perform CPU
                     // state change.
                     std::unique_lock lk{manager->lock, std::defer_lock};
-                    LockForInvalidation(lk);
-                    if (EmulatorSettings.GetReadbacksMode() != GpuReadbacksMode::Disabled &&
-                        manager->template IsRegionModified<Type::GPU>(offset, size)) {
+                    LockForInvalidation(lk, manager->GetCpuAddr() + offset);
+                    // Ownership is stable under this lock. Reuse the test for the write window.
+                    const bool gpu_owned = manager->template IsRegionModified<Type::GPU>(offset, size);
+                    if (gpu_owned && EmulatorSettings.GetReadbacksMode() != GpuReadbacksMode::Disabled)
                         return true;
-                    }
-                    const u64 window = !manager->template IsRegionModified<Type::GPU>(offset, size)
-                        ? fault_window : 0;
+                    const u64 window = gpu_owned ? 0 : fault_window;
                     const auto addr = manager->GetCpuAddr() + offset;
                     manager->template ChangeRegionState<Type::CPU, true>(addr, size, window);
                     if (fault_window && !window)
@@ -127,7 +126,7 @@ public:
                 // GPU-owned fault path retains the original post-flush expansion.
                 if (fault_window && should_flush) {
                     std::unique_lock lk{manager->lock, std::defer_lock};
-                    LockForInvalidation(lk);
+                    LockForInvalidation(lk, manager->GetCpuAddr() + offset);
                     const auto addr = manager->GetCpuAddr() + offset;
                     manager->ExtendWriteFault(addr & ~(fault_window - 1), fault_window);
                 }
@@ -178,8 +177,9 @@ public:
                             });
     }
 
+    inline static std::atomic<u64> hot_wait_ns{};
 private:
-    void LockForInvalidation(std::unique_lock<LockType>& lock) const {
+    void LockForInvalidation(std::unique_lock<LockType>& lock, u64 addr) const {
         if (!measure_invalidation_locks) {
             lock.lock();
             return;
@@ -192,6 +192,8 @@ private:
         lock.lock();
         const auto waited = std::chrono::duration_cast<std::chrono::nanoseconds>(
             std::chrono::steady_clock::now() - start).count();
+        if (addr >= 0x107ca00000ULL && addr < 0x107d000000ULL)
+            hot_wait_ns.fetch_add(waited, std::memory_order_relaxed);
         BbStats::t_fault_buffer_lock_wait.fetch_add(waited, std::memory_order_relaxed);
         BbStats::fault_buffer_lock_waits.fetch_add(1, std::memory_order_relaxed);
     }

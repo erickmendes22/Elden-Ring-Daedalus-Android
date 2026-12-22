@@ -1,3 +1,7 @@
+#include <algorithm>
+#include "shader_recompiler/elden_native_coord152.h"
+#include "shader_recompiler/elden_spirv151_opt.h"
+#include "video_core/renderer_vulkan/elden_water151.h"
 // SPDX-FileCopyrightText: Copyright 2025-2026 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
@@ -122,7 +126,11 @@ bool LoadShaderMeta(Serialization::Archive& ar, Shader::Info& info,
     meta.Read(perm_hash_ar);
     meta.Read(perm_idx);
 
-    if (!spec.Deserialize(ar) || !info.Deserialize(ar)) {
+    if (!spec.Deserialize(ar) || !info.Deserialize(ar) || info.uses_dma ||
+        std::ranges::any_of(info.buffers, [](const auto& b) {
+            return b.buffer_type == Shader::BufferType::BdaPagetable ||
+                   b.buffer_type == Shader::BufferType::FaultBuffer;
+        })) {
         return false;
     }
 
@@ -354,10 +362,15 @@ void PipelineCache::WarmUp() {
         cache_suffix += "-native-center1";
     if (BbSettings::Get().elden_ring && instance.IsEldenVrsEnabled())
         cache_suffix += "-material2x1-119";
-    // Direct-memory shaders have different resource layouts and SPIR-V.
-    // Preserve the legacy warm cache and isolate both real/strict DMA discovery.
-    if (BbSettings::Get().elden_ring && EmulatorSettings.IsDirectMemoryAccessEnabled())
-        cache_suffix += "-shader-dma148";
+    if (BbSettings::Get().elden_ring && instance.IsEldenVrsEnabled() &&
+        Shader::EldenExpandedRate() && EldenWater151::Enabled())
+        cache_suffix += "-vrs-water151";
+    if (BbSettings::Get().elden_ring && !EmulatorSettings.IsPatchShaders() &&
+        Shader::EldenSpirv151::SsboAddressEnabled())
+        cache_suffix += "-ssboaddr151";
+    if (BbSettings::Get().elden_ring && !EmulatorSettings.IsPatchShaders() &&
+        Shader::EldenNativeCoord152::Enabled())
+        cache_suffix += "-nativecoord152";
     Storage::DataBase::Instance().Open(cache_suffix);
 
     // Check if cache is compatible

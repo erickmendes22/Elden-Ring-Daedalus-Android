@@ -1,3 +1,7 @@
+#include "shader_recompiler/elden_native_coord152.h"
+#include "shader_recompiler/elden_spirv151_opt.h"
+#include "video_core/renderer_vulkan/elden_water151.h"
+#include "shader_recompiler/elden_spirv150.h"
 #include "elden_capture_spv.h"
 #include "elden211.h"
 #include "elden_effects.h"
@@ -983,8 +987,43 @@ bool PipelineCache::RefreshComputeKey() {
     return true;
 }
 
+static bool Water151Eligible(const PipelineSelection& selection, u64 hash) {
+    if (hash != EldenWater151::Hash || !EldenWater151::Enabled() ||
+        !Shader::EldenExpandedRate() || !BbSettings::Get().elden_ring ||
+        !selection.allow_coarse_fragment_rate) return false;
+    const auto& regs = *selection.regs;
+    const auto& key = selection.graphics_key;
+    const auto hdr = [&](u32 i) {
+        const auto& c = regs.color_buffers[i];
+        return c.GetDataFmt() == AmdGpu::DataFormat::Format10_11_11 &&
+               c.GetNumberFmt() == AmdGpu::NumberFormat::Float;
+    };
+    const auto bound = [&](u32 i) {
+        return bool(regs.color_buffers[i]) && bool(regs.color_target_mask.GetMask(i));
+    };
+    if (!bound(0) || !bound(1)) return false;
+    bool no_other = true;
+    for (u32 i = 2; i < AmdGpu::NUM_COLOR_BUFFERS; ++i) no_other &= !bound(i);
+    return EldenWater151::Eligible(hash, {
+        true, true, hdr(0), hdr(1), bound(0), bound(1),
+        regs.color_buffers[0].NumSamples() == 1, regs.color_buffers[1].NumSamples() == 1,
+        regs.aa_config.NumSamples() == 1, key.depth_samples == 1,
+        key.z_format == AmdGpu::DepthBuffer::ZFormat::Z32Float &&
+            key.stencil_format == AmdGpu::DepthBuffer::StencilFormat::Stencil8,
+        key.logic_op == AmdGpu::ColorControl::LogicOp::Copy, no_other});
+}
+
 static void ResolveCoarseAttachments(Shader::RuntimeInfo& runtime,
                                      const PipelineSelection& selection, u32 exports, u64 hash) {
+    if (hash == EldenWater151::Hash) {
+        const bool water = Water151Eligible(selection, hash) &&
+                           EldenWater151::MatchExports(exports) &&
+                           !(runtime.hw.fs.mrtz_mask & 8u) &&
+                           !runtime.hw.fs.clip_distance_emulation;
+        runtime.hw.fs.allow_coarse_fragment_rate = water;
+        if (!water) runtime.hw.fs.constant_sample_index = false;
+        return;
+    }
     if (!selection.allow_coarse_fragment_rate || !EldenMaterial2x1(hash)) {
         runtime.hw.fs.allow_coarse_fragment_rate = false;
         return;
@@ -1050,6 +1089,20 @@ std::tuple<vk::ShaderModule, bool, bool> PipelineCache::CompileModule(
             ix += wc;
         }
     }
+    if (BbSettings::Get().elden_ring && info.hw_stage == HwStage::Fragment &&
+        !EmulatorSettings.IsPatchShaders() &&
+        !Shader::Backend::SPIRV::IsForcedShader(info.pgm_hash) &&
+        Shader::EldenSpirv151::SsboAddressEnabled()) {
+        auto optimized = Shader::EldenSpirv151::SimplifyStructuredSsboAddr(spv);
+        if (!optimized.empty()) spv = std::move(optimized);
+    }
+    if (BbSettings::Get().elden_ring && info.hw_stage == HwStage::Fragment &&
+        !EmulatorSettings.IsPatchShaders() &&
+        !Shader::Backend::SPIRV::IsForcedShader(info.pgm_hash) &&
+        Shader::EldenNativeCoord152::Enabled()) {
+        auto optimized = Shader::EldenNativeCoord152::Fold(spv);
+        if (!optimized.empty()) spv = std::move(optimized);
+    }
     DumpShader(spv, info.pgm_hash, info.hw_stage, perm_idx, "spv");
 
     vk::ShaderModule module;
@@ -1109,7 +1162,8 @@ PipelineCache::Result PipelineCache::GetProgram(PipelineSelection& sel, HwStage 
                                                 const Shader::ShaderParams& params,
                                                 Shader::Backend::Bindings& binding) {
     auto runtime_info = BuildRuntimeInfo(sel, hw_stage, sw_stage);
-    if (hw_stage == HwStage::Fragment && !EldenMaterial2x1(params.hash)) {
+    if (hw_stage == HwStage::Fragment && !EldenMaterial2x1(params.hash) &&
+        !Water151Eligible(sel, params.hash)) {
         runtime_info.hw.fs.allow_coarse_fragment_rate = false;
         runtime_info.hw.fs.constant_sample_index = false;
     }
@@ -1304,8 +1358,13 @@ void PipelineCache::RememberEldenModule(vk::ShaderModule module, std::span<const
     // Preserve only modules actually required by an opt-in transformation.
     const bool keep_hot = stage == Shader::HwStage::Fragment &&
         Er211::KeepSource(hash, std::getenv("BB_ELDEN_GPU211"));
+    const bool keep_sample150 = stage == Shader::HwStage::Fragment &&
+        Shader::EldenSpirv150::SingleSampleEnabled() && source.lane_independent && [&] {
+            const auto st = Shader::EldenSpirv150::InspectStats(words);
+            return st.valid_stream && (st.sample_decors || st.sample_id_builtin);
+        }();
     if (instance.GetDriverID() == vk::DriverId::eQualcommProprietary ||
-        keep_hot || (source.lane_independent && proof.sample_decorations > 0)) {
+        keep_hot || keep_sample150 || (source.lane_independent && proof.sample_decorations > 0)) {
         source.words.assign(words.begin(), words.end());
     }
 }

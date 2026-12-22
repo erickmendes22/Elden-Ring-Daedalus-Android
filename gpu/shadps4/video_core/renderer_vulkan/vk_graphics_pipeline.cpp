@@ -12,6 +12,8 @@
 #include "shader_recompiler/backend/spirv/emit_spirv_discard_frag.h"
 #include "shader_recompiler/backend/spirv/emit_spirv_quad_rect.h"
 #include "shader_recompiler/elden_center_sample.h"
+#include "shader_recompiler/elden_spirv150.h"
+#include "video_core/renderer_vulkan/elden_water151.h"
 #include "shader_recompiler/elden_spirv_diagnostics.h"
 #include "shader_recompiler/elden_fragment_rate.h"
 #include "shader_recompiler/elden_graphics_recovery.h"
@@ -490,6 +492,9 @@ GraphicsPipeline::GraphicsPipeline(
     const auto* fragment = infos[u32(Shader::SwStage::Fragment)];
     using Shader::IR::Attribute;
     const bool hdr = elden && fragment && Shader::EldenExpandedRate() &&
+        (fragment->pgm_hash != EldenWater151::Hash ||
+         (EldenWater151::Enabled() && EldenWater151::MatchExports(key.mrt_mask) &&
+          pipeline_rendering_ci.depthAttachmentFormat == vk::Format::eD32SfloatS8Uint)) &&
         Shader::EldenHdrShader(fragment->pgm_hash, key.mrt_mask) &&
         key.num_color_attachments == std::bit_width(key.mrt_mask) &&
         std::ranges::all_of(std::span{color_formats}.first(key.num_color_attachments),
@@ -577,7 +582,6 @@ GraphicsPipeline::GraphicsPipeline(
             }
         }
 #endif
-        // Keep the serialized state original so a warm cache can use either A/B path.
         if (center_sample && elden_gbuffer && fragment && !use_vrs &&
             sdata.multisampling.sampleShadingEnable && key.num_samples == 1 &&
             instance.GetLimits().standardSampleLocations &&
@@ -611,6 +615,47 @@ GraphicsPipeline::GraphicsPipeline(
                     ps->module = original;
                     if (candidate.result == vk::Result::eSuccess ||
                         candidate.result == vk::Result::eErrorDeviceLost) {
+                        return candidate;
+                    }
+                    pipeline_info.pMultisampleState = &sdata.multisampling;
+                }
+            }
+        }
+        // Keep the serialized state original so a warm cache can use either A/B path.
+        if (Shader::EldenSpirv150::SingleSampleEnabled() && elden && fragment &&
+            !sdata.omit_elden_fragment && !color_blending.logicOpEnable &&
+            elden_modules[u32(Shader::SwStage::Fragment)].lane_independent) {
+            const auto& orig_words = elden_modules[u32(Shader::SwStage::Fragment)].words;
+            std::vector<u32> rewritten;
+            bool disable_sample_shading = false;
+            if (!use_vrs && key.num_samples == 1 &&
+                sdata.multisampling.rasterizationSamples == vk::SampleCountFlagBits::e1 &&
+                instance.GetLimits().standardSampleLocations &&
+                !sdata.multisampling.alphaToCoverageEnable && !orig_words.empty()) {
+                rewritten = Shader::EldenSpirv150::FoldSingleSample(orig_words);
+                disable_sample_shading = !rewritten.empty();
+            }
+            if (!rewritten.empty()) {
+                const vk::ShaderModuleCreateInfo ci{
+                    .codeSize = rewritten.size() * sizeof(u32), .pCode = rewritten.data()};
+                auto [module_result, module] = device.createShaderModuleUnique(ci);
+                if (module_result == vk::Result::eSuccess) {
+                    auto ps = std::ranges::find(shader_stages, vk::ShaderStageFlagBits::eFragment,
+                                                &vk::PipelineShaderStageCreateInfo::stage);
+                    ASSERT(ps != shader_stages.end());
+                    const auto original = std::exchange(ps->module, *module);
+                    if (disable_sample_shading) {
+                        centered_multisampling.sampleShadingEnable = false;
+                        pipeline_info.pMultisampleState = &centered_multisampling;
+                    }
+                    auto candidate = device.createGraphicsPipelineUnique(pipeline_cache, pipeline_info);
+                    ps->module = original;
+                    if (candidate.result == vk::Result::eSuccess ||
+                        candidate.result == vk::Result::eErrorDeviceLost) {
+                        static std::atomic<unsigned> fold_reports{};
+                        if (candidate.result == vk::Result::eSuccess &&
+                            fold_reports.fetch_add(1, std::memory_order_relaxed) < 32)
+                            std::printf("ER151 single sample PS %08x\n", u32(fragment->pgm_hash));
                         return candidate;
                     }
                     pipeline_info.pMultisampleState = &sdata.multisampling;
@@ -827,9 +872,14 @@ GraphicsPipeline::GraphicsPipeline(
         }
     }
     if (use_vrs) {
-        static std::atomic<unsigned> reports{};
-        if (reports.fetch_add(1, std::memory_order_relaxed) < 24) {
-            std::printf("Elden VRS 2x2: %s ps %08x\n", hdr ? "HDR" : auxiliary ? "RG16" : "G-buffer", u32(fragment->pgm_hash));
+        static std::atomic<unsigned> reports{}, water_reports{};
+        const bool water = fragment->pgm_hash == EldenWater151::Hash;
+        auto& counter = water ? water_reports : reports;
+        if (counter.fetch_add(1, std::memory_order_relaxed) < (water ? 4u : 24u)) {
+            std::printf("Elden VRS %ux%u: %s ps %08x\n",
+                vrs_state.fragmentSize.width, vrs_state.fragmentSize.height,
+                water ? "water151" : hdr ? "HDR" : auxiliary ? "RG16" : "G-buffer",
+                u32(fragment->pgm_hash));
         }
     }
     SetObjectName(device, *pipeline, "Graphics Pipeline {}", debug_str);

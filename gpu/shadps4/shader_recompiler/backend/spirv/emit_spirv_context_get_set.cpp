@@ -60,7 +60,7 @@ Id EmitGetUserData(EmitContext& ctx, IR::ScalarReg reg) {
     return ud_reg;
 }
 
-Id EmitReadConst(EmitContext& ctx, IR::Inst* inst, Id addr, Id offset) {
+Id EmitReadConst(EmitContext& ctx, IR::Inst* inst, Id /*addr*/, Id offset) {
     const u32 flatbuf_off_dw = inst->Flags<u32>();
     if (flatbuf_off_dw & ReadConstWindowFlag) {
         // bbport: the lane's dword of the block's window (ReadConstWindowFlag)
@@ -81,14 +81,7 @@ Id EmitReadConst(EmitContext& ctx, IR::Inst* inst, Id addr, Id offset) {
         const Id index = ctx.OpUMin(ctx.U32[1], offset, last);
         return ctx.EmitFlatbufferLoad(ctx.OpIAdd(ctx.U32[1], ctx.ConstU32(start), index));
     }
-    if (!EmulatorSettings.IsDirectMemoryAccessEnabled()) {
-        return ctx.EmitFlatbufferLoad(ctx.ConstU32(flatbuf_off_dw));
-    }
-    if (flatbuf_off_dw == 0) {
-        return ctx.OpFunctionCall(ctx.U32[1], ctx.read_const_dynamic, addr, offset);
-    } else {
-        return ctx.EmitFlatbufferLoad(ctx.ConstU32(flatbuf_off_dw));
-    }
+    return ctx.EmitFlatbufferLoad(ctx.ConstU32(flatbuf_off_dw));
 }
 
 Id EmitReadConstBuffer(EmitContext& ctx, u32 handle, Id index) {

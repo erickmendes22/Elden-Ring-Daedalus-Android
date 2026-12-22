@@ -564,7 +564,6 @@ private:
     u64 helper_full = 0, helper_partial = 0, helper_serial = 0;
     /// The memoized cache entry of each image binding (FindImage memo taken), else null.
     boost::container::static_vector<ImageDescCacheEntry*, Shader::NUM_IMAGES> image_binding_entries;
-    bool fault_process_pending{};
     bool attachment_feedback_loop{};
     bool needs_barrier{};
     bool needs_image_barrier{};

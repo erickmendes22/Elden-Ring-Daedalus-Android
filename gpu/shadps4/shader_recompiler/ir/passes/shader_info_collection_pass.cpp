@@ -151,11 +151,6 @@ void Visit(Info& info, const IR::Inst& inst) {
             });
             info.has_readconst = true;
         }
-        if (inst.Flags<u32>() == 0) {
-            info.readconst_types |= Info::ReadConstType::Immediate;
-            info.readconst_types |= Info::ReadConstType::Dynamic;
-            info.uses_dma = true;
-        }
         break;
     case IR::Opcode::PackUfloat10_11_11:
         info.uses_pack_10_11_11 = true;
@@ -192,24 +187,8 @@ void CollectShaderInfoPass(IR::Program& program, const Profile& profile) {
                    buffer.buffer_type == BufferType::GdsBuffer;
         });
 
-    if (!EmulatorSettings.IsDirectMemoryAccessEnabled()) {
-        info.uses_dma = false;
-        info.readconst_types = Info::ReadConstType::None;
-    }
-
-    if (info.uses_dma) {
-        info.buffers.push_back({
-            .used_types = IR::Type::U64,
-            .buffer_type = BufferType::BdaPagetable,
-            .is_written = true,
-        });
-        info.buffers.push_back({
-            .used_types = IR::Type::U32,
-            .buffer_type = BufferType::FaultBuffer,
-            .is_written = true,
-        });
-        LOG_ERROR(Render, "Enabling DMA for shader {:#x}", info.pgm_hash);
-    }
+    info.uses_dma = false;
+    info.readconst_types = Info::ReadConstType::None;
 }
 
 } // namespace Shader::Optimization

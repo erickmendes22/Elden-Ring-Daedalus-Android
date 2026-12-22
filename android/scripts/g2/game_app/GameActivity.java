@@ -222,7 +222,22 @@ public class GameActivity extends SDLActivity {
                 // Apply after environment overrides, including on activity recreation.
                 Os.setenv("FEX_TSOENABLED", "0", true);
                 LogExport.note(this, "Elden FEX TSO requested=OFF\n");
-                boolean diagnostics = getSharedPreferences("launcher",0).getBoolean("er_pair_timings",false);
+                final android.content.SharedPreferences opts155 = getSharedPreferences("launcher",0);
+                boolean diag155 = opts155.getBoolean("er_diag155",false);
+                boolean diagnostics = diag155 || opts155.getBoolean("er_pair_timings",false);
+                boolean sh155 = opts155.getBoolean("er_shader155",true);
+                boolean feed155 = baseGame && opts155.getBoolean("er_feed155",true);
+                boolean water155 = opts155.getBoolean("er_water155",false);
+                boolean tu155 = opts155.getBoolean("er_tu155",false);
+                Os.setenv("BB_ER155_DIAG",diag155?"1":"0",true);
+                Os.setenv("BB_ER155_FEED",feed155?"1":"0",true);
+                Os.setenv("BB_ER150_VRS_WATER",water155?"1":"0",true);
+                Os.setenv("BB_ER150_SINGLE_SAMPLE_FOLD",sh155?"1":"0",true);
+                Os.setenv("BB_ER151_SSBO_ADDR",sh155?"1":"0",true);
+                Os.setenv("BB_ER152_NATIVE_FRAGCOORD",sh155?"1":"0",true);
+                if(tu155) Os.setenv("TU_AUTOTUNE_ALGO","profiled",true);
+                else Os.unsetenv("TU_AUTOTUNE_ALGO");
+                LogExport.note(this,"ER155 diag="+diag155+" feed="+feed155+" shaders="+sh155+" water="+water155+" profiled="+tu155+"\n");
                 Os.setenv("BB_ELDEN_LIGHT_PROFILE",diagnostics?"0":"1",true);
                 Os.setenv("BB_ELDEN_AB216",diagnostics?"1":"0",true);
                 // Restore 0.2.38 submission boundaries on Gr 1.00. A speculative
@@ -247,15 +262,7 @@ public class GameActivity extends SDLActivity {
                 boolean paced134 = getIntent().getBooleanExtra("er_paced134",true);
                 boolean split134 = false; // Superseded experimental policy, not part of this APK.
                 boolean scoped134 = false; // Superseded experimental policy, not part of this APK.
-                boolean noDma148 = false; // No forced-stop diagnostic in the public test app.
-                boolean shaderDma148 = noDma148 || getIntent().getBooleanExtra("er_shader_dma148",false);
-                // Strict mode compiles with DMA discovery enabled, then blocks resource
-                // activation at bind time. It must not hide unresolved reads in the compiler.
-                Os.setenv("BB_DIRECT_MEMORY_ACCESS",shaderDma148?"1":"0",true);
-                boolean eagerDma148 = !noDma148 && getIntent().getBooleanExtra("er_eager_dma148",false);
-                Os.setenv("BB_ER_NO_DMA148",noDma148?"1":"0",true);
-                Os.setenv("BB_ER_LAZY_DMA148",eagerDma148?"0":"1",true);
-                LogExport.note(this,"ER148 eagerShaderDma=" + eagerDma148 + " compilerDma=" + shaderDma148 + " strictNoDma=" + noDma148 + "\n");
+                Os.setenv("BB_DIRECT_MEMORY_ACCESS","0",true);
                 boolean memo135 = getIntent().getBooleanExtra("er_memo135",true);
                 boolean rescue140 = paced134 && getIntent().getBooleanExtra("er_rescue140",true);
                 Os.setenv("BB_ER_RESCUE140",rescue140?"1":"0",true);
@@ -287,7 +294,7 @@ public class GameActivity extends SDLActivity {
                 Os.setenv("BB_UPSCALER", "off", true);
                 Os.setenv("BB_OBJECT_MOTION", "0", true);
                 for (String key : new String[]{"BB_LSFG_DLL", "BB_SKIN_BATCH", "BB_SKIN_BATCH_MV",
-                                               "BB_TINY_READBACK", "BB_CS_SPLIT", "BB_VELOCITY_PS",
+                                               "BB_CS_SPLIT", "BB_VELOCITY_PS",
                                                "BB_UPSCALE_BEFORE_CS", "BB_HUDLESS_PS"}) Os.unsetenv(key);
                 Os.unsetenv("BB_AOT");
                 Os.unsetenv("BB_AOT_MISS_LOG");

@@ -23,4 +23,16 @@ inline Decision Step(u64 current,u64 ceiling,u64 used,u64 available,u64 swap_tot
     }else relaxed_steps=0;
     return {next,tight || next<ceiling};
 }
+// ER151: smooth only non-critical steps of the existing adaptive policy.
+// Do not force a smaller startup ceiling or delay critical reclamation.
+inline Decision StepSmoothed(u64 current,u64 ceiling,u64 used,u64 available,
+                             u64 swap_total,u64 swap_free,double psi,int& relaxed_steps) {
+    auto next=Step(current,ceiling,used,available,swap_total,swap_free,psi,relaxed_steps);
+    const double swap_used=swap_total?100.0*double(swap_total-std::min(swap_free,swap_total))/double(swap_total):0;
+    if(available<512*MiB || swap_used>=80 || psi>=15) return next;
+    if(next.bytes<current) next.bytes=current-std::min(current-next.bytes,128*MiB);
+    if(next.bytes>current) next.bytes=current+std::min(next.bytes-current,64*MiB);
+    next.short_memory = next.short_memory || next.bytes<ceiling;
+    return next;
+}
 }

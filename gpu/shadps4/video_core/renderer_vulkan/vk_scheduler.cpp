@@ -915,11 +915,36 @@ bool DeferredSubmitWanted() {
 }
 } // namespace
 
+bool Scheduler::DeliveryDiagnostics() const {
+    static const bool enabled = [] {
+        const char* e = std::getenv("BB_ER155_DIAG");
+        return e && *e == '1';
+    }();
+    return enabled;
+}
+void Scheduler::NoteProbe(u64 pending, bool earlier) {
+    const auto last = CurrentTick() - 1;
+    const auto sent = std::min(last, SubmittedTick());
+    const auto rec = std::clamp(recorded155.load(std::memory_order_acquire), sent, last);
+    ++probes155;
+    front155 += last - rec;
+    queued155 += rec - sent;
+    gpu155 += pending > last - sent ? pending - (last - sent) : 0;
+    if (earlier) ++early155;
+}
 void Scheduler::TraceProducer() {
     if (producer_start == DeliveryClock::time_point{}) producer_start = DeliveryClock::now();
 }
 
 void Scheduler::ReportDelivery(unsigned advanced, double seconds) {
+    if (DeliveryDiagnostics()) {
+        std::printf("ER155 queue seconds=%.3f probes=%llu reservedOnlySum=%llu recordedOnlySum=%llu gpuPendingSum=%llu earlyEligible=%llu submits=%llu semWaitSubmits=%llu submitTotalUs=%llu submitMaxUs=%llu\n",
+            seconds, (unsigned long long)probes155.exchange(0), (unsigned long long)front155.exchange(0),
+            (unsigned long long)queued155.exchange(0), (unsigned long long)gpu155.exchange(0),
+            (unsigned long long)early155.exchange(0), (unsigned long long)calls155.exchange(0),
+            (unsigned long long)waitsem155.exchange(0), (unsigned long long)sumsubmit155.exchange(0),
+            (unsigned long long)maxsubmit155.exchange(0));
+    }
     const auto n = producer_count.exchange(0);
     const auto r = recorder_count.exchange(0);
     const auto pns = producer_ns.exchange(0);
@@ -1101,6 +1126,8 @@ void Scheduler::SubmitRecorded(vk::CommandBuffer cmdbuf, SubmitInfo& info, u64 s
 }
 
 void Scheduler::QueueSubmit(vk::CommandBuffer cmdbuf, SubmitInfo& info, u64 signal_value) {
+    const bool diag155 = DeliveryDiagnostics();
+    if (diag155) recorded155.store(signal_value, std::memory_order_release);
     const vk::Semaphore timeline = work_semaphore.Handle();
     info.AddSignal(timeline, signal_value);
 
@@ -1151,7 +1178,18 @@ void Scheduler::QueueSubmit(vk::CommandBuffer cmdbuf, SubmitInfo& info, u64 sign
     if (tracked) Trail::attempted.store(signal_value);
     const auto ready_tick = info.fence && info.num_wait_semas == 2 ? info.wait_ticks[1] : 0;
     if (info.fence) Loss::Note("submit-begin", info.fence, 0, ready_tick, signal_value);
+    const auto before155 = diag155 ? DeliveryClock::now() : DeliveryClock::time_point{};
     auto submit_result = instance.GetGraphicsQueue().submit(submit_info, info.fence);
+    if (submit_result == vk::Result::eSuccess)
+        submitted155.store(signal_value, std::memory_order_release);
+    if (diag155) {
+        const u64 us = std::chrono::duration_cast<std::chrono::microseconds>(DeliveryClock::now()-before155).count();
+        ++calls155;
+        if (info.num_wait_semas) ++waitsem155;
+        sumsubmit155 += us;
+        auto peak = maxsubmit155.load();
+        while (us > peak && !maxsubmit155.compare_exchange_weak(peak,us)) {}
+    }
     if (info.fence) Loss::Note("submit-end", info.fence, int(submit_result), ready_tick, signal_value);
     if (tracked && submit_result == vk::Result::eSuccess) Trail::accepted.store(signal_value);
     if (submit_result == vk::Result::eErrorDeviceLost) {

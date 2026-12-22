@@ -467,12 +467,10 @@ public class Launcher extends Activity {
         check(games, er("Paced GPU queue (experimental)", "Alimentação antecipada da GPU (experimental)"), "er_paced134", true);
         check(games, er("Bounded GPU queue look-ahead", "Antecipação limitada com fila ocupada"), "er_rescue140", true);
         check(games, er("Compact exact texture cache (experimental)", "Cache exato de texturas compacto (experimental)"), "er_memo135", true);
-        check(games, er("Enable direct shader DMA", "Ativar acesso DMA pelos shaders"), "er_shader_dma148", false);
-        note(games, er("Off retains the original shader compiler setting. With DMA enabled and no preallocation, the log reports actual DMA activation.",
-                       "Desmarcado mantém a configuração original. Com DMA ligado e sem reserva antecipada, o log indica se algum shader exigiu DMA."));
-        check(games, er("Preallocate shader DMA resources", "Reservar recursos DMA antecipadamente"), "er_eager_dma148", false);
-        note(games, er("Off: allocate DMA only if actually needed; log any activation.",
-                       "Desmarcado: aloca DMA apenas se realmente necessário; registra qualquer ativação no log."));
+        check(games, er("Early closed submission (ER155)", "Envio fechado antecipado (ER155)"), "er_feed155", true);
+        check(games, er("Shader optimizations (ER155)", "Otimizações de shaders (ER155)"), "er_shader155", true);
+        check(games, er("Selective water VRS (experimental)", "VRS seletivo na água (experimental)"), "er_water155", false);
+        check(games, er("Turnip profiled render modes (experimental)", "Turnip com seleção por perfil (experimental)"), "er_tu155", false);
         button(games,"Choose game folder",v->{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),PICK_FOLDER);});
         {
             homeAccessButton = button(games, "Allow access to all files", v -> requestStorageAccess());
@@ -724,6 +722,7 @@ public class Launcher extends Activity {
                 more.setText(AppLanguage.text("Advanced")+(expand?"  −":"  +"));
             });
             helpCard.addView(advanced);
+            check(advanced, er("Wait diagnostics ER155 (5 s)", "Diagnóstico de esperas ER155 (5 s)"), "er_diag155", false);
             check(advanced, "CPU and submission timings (diagnostics)", "er_timing239", false);
             check(advanced, er("Detailed GPU A/B comparison", "Comparação A/B detalhada da GPU"), "er_pair_timings", false);
             button(advanced, "Export GPU capture", v -> LogExport.pickCapture(this));
@@ -1541,12 +1540,12 @@ public class Launcher extends Activity {
             if(upscale>0 && made==null)env[i]+="BB_UPSCALER=none\n";
             if (elden) {
                 env[i] += "-BB_ELDEN_PRESENT_720\nBB_ELDEN_PRESENT_SIZE=" + width + "x" + height + "\n";
-                boolean profile = prefs.getBoolean("er_timing239",false) ||
+                boolean profile = prefs.getBoolean("er_diag155",false) || prefs.getBoolean("er_timing239",false) ||
                         prefs.getBoolean("er_pair_timings",false);
                 env[i] += profile
                         ? "BB_GPU_PROFILE=sample\nBB_IDLE_STATS=1\nBB_FRAME_STATS=1\nBB_SYNC_STATS=1\n"
                         : "-BB_GPU_PROFILE\n-BB_IDLE_STATS\n-BB_FRAME_STATS\n-BB_SYNC_STATS\n";
-                env[i] += prefs.getBoolean("er_timing239", false)
+                env[i] += (prefs.getBoolean("er_diag155",false) || prefs.getBoolean("er_timing239", false))
                         ? "BB_BUFFER_STATS=1\nBB_TRACKER_LOCK_STATS=1\nBB_ELDEN_TASK_TIMING=1\n"
                         : "-BB_BUFFER_STATS\n-BB_TRACKER_LOCK_STATS\n-BB_ELDEN_TASK_TIMING\n";
                 // Revert the aggressive mid-frame submissions from 0.1.33.
@@ -1635,8 +1634,6 @@ public class Launcher extends Activity {
         i.putExtra("er_direct118",prefs.getBoolean("er_direct118",true));
         i.putExtra("er_paced134",prefs.getBoolean("er_paced134",true));
         i.putExtra("er_rescue140",prefs.getBoolean("er_rescue140",true));
-        i.putExtra("er_shader_dma148",prefs.getBoolean("er_shader_dma148",false));
-        i.putExtra("er_eager_dma148",prefs.getBoolean("er_eager_dma148",false));
         i.putExtra("er_memo135",prefs.getBoolean("er_memo135",true));
         startActivity(i);
         finish();

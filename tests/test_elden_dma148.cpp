@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-#include "video_core/buffer_cache/elden_dma148.h"
+#include "legacy_dma148.h"
 #include "video_core/renderer_vulkan/elden_feed131.h"
 #include <array>
 #include <cassert>

@@ -735,6 +735,9 @@ public:
         return SubmitExecution(info, true);
     }
     void TraceProducer();
+    bool DeliveryDiagnostics() const;
+    void NoteProbe(u64 pending, bool earlier);
+    u64 SubmittedTick() const { return submitted155.load(std::memory_order_acquire); }
     bool ProbeDelivery() {
         if (producer_start == DeliveryClock::time_point{}) return false;
         if (delivery_epoch != producer_start) {
@@ -748,6 +751,8 @@ public:
     void ReportDelivery(unsigned advanced, double seconds);
 private:
     using DeliveryClock = std::chrono::steady_clock;
+    std::atomic<u64> recorded155{}, submitted155{}, probes155{}, front155{}, queued155{},
+        gpu155{}, early155{}, waitsem155{}, calls155{}, maxsubmit155{}, sumsubmit155{};
     DeliveryClock::time_point producer_start{};
     Er239::Delivery delivery_window;
     DeliveryClock::time_point delivery_epoch{};

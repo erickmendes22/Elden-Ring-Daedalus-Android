@@ -33,6 +33,11 @@ struct Window {
         task_next = packets + 32;
         return true;
     }
+    // Only pull forward an existing rescue, never expand its queue budget.
+    bool Early155(unsigned pending, bool closed, bool submitted) const noexcept {
+        return closed && submitted && sent == 0 && pending == 2 &&
+               packets >= 128 && packets < 256 && geometry <= 96;
+    }
     bool Accept(unsigned pending) const noexcept {
         if (pending <= 1) return !adaptive || !sent || pending == 0 || packets-last >= busy_gap;
         // Bounded look-ahead. Refusal never grows the outstanding queue.

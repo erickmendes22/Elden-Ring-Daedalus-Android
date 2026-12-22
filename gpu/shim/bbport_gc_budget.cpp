@@ -16,6 +16,7 @@
 // Changes are logged at most once every 5 s.
 #include "bbport_gc_budget.h"
 #include "bbport_gc_budget_policy.h"
+#include "bbport_settings.h"
 
 
 #include <pthread.h>
@@ -88,6 +89,10 @@ Memory Read() {
 void Watch() {
     pthread_setname_np(pthread_self(), "bb:MemWatch");
     using clock = std::chrono::steady_clock;
+    const bool smooth151 = [] {
+        const auto* v = std::getenv("BB_ER150_TEX_BUDGET");
+        return BbSettings::Get().elden_ring && v && v[0]=='1' && v[1]==0;
+    }();
     u64 current = start_bytes;
     int relaxed_steps = 0;
     u64 logged = current;
@@ -102,7 +107,8 @@ void Watch() {
             m.swap_total ? double(m.swap_total - std::min(m.swap_free, m.swap_total)) /
                                double(m.swap_total) * 100.0
                          : 0.0;
-        const auto decision=BbGcBudgetPolicy::Step(current,start_bytes,used_bytes.load(std::memory_order_relaxed),m.available,m.swap_total,m.swap_free,m.psi_full,relaxed_steps);
+        const auto decide = smooth151 ? BbGcBudgetPolicy::StepSmoothed : BbGcBudgetPolicy::Step;
+        const auto decision=decide(current,start_bytes,used_bytes.load(std::memory_order_relaxed),m.available,m.swap_total,m.swap_free,m.psi_full,relaxed_steps);
         const u64 next=decision.bytes;
         if (next != current) {
             current = next;

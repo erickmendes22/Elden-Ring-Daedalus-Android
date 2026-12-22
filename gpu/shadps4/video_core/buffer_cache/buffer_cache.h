@@ -19,7 +19,6 @@
 #include "common/types.h"
 #include "video_core/buffer_cache/buffer.h"
 #include "video_core/buffer_cache/elden_scene_stream.h"
-#include "video_core/buffer_cache/fault_manager.h"
 #include "video_core/buffer_cache/range_set.h"
 #include "video_core/renderer_vulkan/elden210.h"
 #include "video_core/buffer_cache/sparse_pool.h"
@@ -73,18 +72,6 @@ public:
     /// Returns a pointer to GDS device local buffer.
     [[nodiscard]] const Buffer* GetGdsBuffer() const noexcept {
         return &gds_buffer;
-    }
-
-    /// Retrieves the device local DBA page table buffer.
-    [[nodiscard]] Buffer* GetBdaPageTableBuffer() {
-        InitializeDmaResources();
-        return bda_pagetable_buffer.get();
-    }
-
-    /// Retrieves the fault buffer.
-    [[nodiscard]] Buffer* GetFaultBuffer() {
-        InitializeDmaResources();
-        return fault_manager->GetFaultBuffer();
     }
 
     /// Retrieves the stream buffer.
@@ -146,9 +133,7 @@ public:
     /// memory. False when no image starts there.
     bool SyncImageToBuffer(VAddr addr, u32 size);
 
-    /// Processes the fault buffer.
-    void ProcessFaultBuffer();
-    void ReportDmaStats(double seconds);
+    void ReportGuestTransfers();
     void NoteGuestTransfer(bool gpu, bool fill, u64 bytes) {
         if (!dense_arenas) return;
         const unsigned index = unsigned(gpu) * 2 + unsigned(fill);
@@ -156,8 +141,6 @@ public:
         guest_transfer_bytes[index].fetch_add(bytes, std::memory_order_relaxed);
     }
 
-    /// Synchronizes all buffers needed for DMA.
-    void SynchronizeDmaBuffers();
 
     /// Commits pending sparse buffer memory binds. Must be called before every scheduler submit.
     void SubmitPendingArenaBinds(Vulkan::SubmitInfo& info);
@@ -242,20 +225,13 @@ private:
     std::unique_ptr<SideQueue> side_queue;
     bool DownloadOnSideQueue(VAddr page, u64 length);
 
-    void InitializeDmaResources();
-    bool lazy_dma{}, strict_no_dma{};
-    std::atomic<u64> dma_draws{}, dma_fault_scans{}, dma_publish{}, dma_skipped{};
-    std::atomic<u64> dma_publish_bytes{}, dma_skipped_bytes{}, dma_activated{};
     std::array<std::atomic<u64>, 4> guest_transfers{}, guest_transfer_bytes{};
-    std::unique_ptr<FaultManager> fault_manager;
-    std::unique_ptr<Buffer> bda_pagetable_buffer;
 
     std::vector<const Buffer*> address_space;
     bool dense_arenas{};
     std::vector<std::shared_ptr<Buffer>> dense_pages;
     u64 dense_bytes{}, dense_merges{};
     const Buffer* GetDenseArena(u64 first, u64 last);
-    void PublishDense(const Buffer* arena, const IntervalList<>& ranges);
     u64 arena_page_bits{MAX_ARENA_PAGE_BITS};
     u64 arena_page_size{u64{1} << MAX_ARENA_PAGE_BITS};
     u64 num_arena_pages{u64{1} << (ADDRESS_SPACE_BITS - MAX_ARENA_PAGE_BITS)};

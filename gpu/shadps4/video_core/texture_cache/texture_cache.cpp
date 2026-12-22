@@ -133,8 +133,8 @@ void TextureCache::QueueExposureReadback(ImageId image_id) {
         return;
     }
     std::scoped_lock lock{download_images_mutex};
+    pending_downloads.store(true, std::memory_order_release);
     download_images.erase(image_id);
-    tiny_download_images.erase(image_id);
     std::erase(exposure_downloads, image_id);
     exposure_downloads.push_back(image_id);
 }
@@ -230,108 +230,16 @@ void TextureCache::DownloadExposureSamples() {
 }
 
 void TextureCache::ProcessDownloadImages() {
+    // Stage ordering and the draw drain remain at the callers. Only skip
+    // the queue lock when neither queue has work and no copy is retiring.
+    if (!pending_downloads.load(std::memory_order_acquire)) return;
     std::unique_lock lk{download_images_mutex};
     DownloadExposureSamples();
-    if (BbSettings::Get().spider_man && !download_images.empty()) {
-        // One staging block and GPU wait per group. Hold publication until the fence completes.
-        constexpr u64 alignment = 16;
-        constexpr u64 batch_bytes = 16_MB;
-        struct Copy {
-            ImageId id;
-            u64 offset;
-            u64 size;
-        };
-        boost::container::static_vector<Copy, 64> pending;
-        u64 size_bytes = 0;
-        const auto submit = [&] {
-            if (pending.empty()) {
-                return;
-            }
-            const auto download =
-                runtime.GetStagingPool().Request(size_bytes, MemoryType::HostCached, alignment);
-            for (const auto& copy : pending) {
-                RecordImageDownload(runtime, slot_images[copy.id], download, copy.offset);
-            }
-            {
-                BbStats::WaitTimer timer{BbStats::linear_readback_wait_ns};
-                scheduler.Finish();
-            }
-            BbStats::linear_readback_batches.fetch_add(1, std::memory_order_relaxed);
-            BbStats::linear_readback_bytes.fetch_add(size_bytes, std::memory_order_relaxed);
-            download.Invalidate();
-            for (const auto& copy : pending) {
-                const auto address = slot_images[copy.id].info.guest_address;
-                Core::Memory::Instance()->TryWriteBacking(std::bit_cast<u8*>(address),
-                                                          download.mapped + copy.offset, copy.size);
-            }
-            pending.clear();
-            size_bytes = 0;
-        };
-        for (const ImageId image_id : download_images) {
-            const auto& image = slot_images[image_id];
-            if (False(image.flags & ImageFlagBits::GpuModified)) {
-                continue;
-            }
-            const u64 size = ImageDownloadSize(image);
-            ASSERT(size <= image.info.guest_size);
-            static thread_local std::array<u64, 6> reported_layouts{};
-            static thread_local size_t reported_count = 0;
-            if (reported_count < reported_layouts.size()) {
-                const auto& info = image.info;
-                const u64 layout = HashCombine(
-                    HashCombine(u64(info.pixel_format), u64(info.size.width) << 32 | info.size.height),
-                    HashCombine(u64(info.pitch), size));
-                const auto used = std::span{reported_layouts}.first(reported_count);
-                if (std::ranges::find(used, layout) == used.end()) {
-                    reported_layouts[reported_count++] = layout;
-                    std::printf("Spider-Man linear readback surface: %s %ux%ux%u, pitch %u, "
-                                "%u layers, %llu bytes, guest %#llx\n",
-                                vk::to_string(info.pixel_format).c_str(), info.size.width,
-                                info.size.height, info.size.depth, info.pitch, info.resources.layers,
-                                static_cast<unsigned long long>(size),
-                                static_cast<unsigned long long>(info.guest_address));
-                }
-            }
-            if (pending.size() == pending.capacity() ||
-                Common::AlignUp(size_bytes, alignment) + size > batch_bytes) {
-                submit();
-            }
-            const u64 offset = Common::AlignUp(size_bytes, alignment);
-            pending.push_back({image_id, offset, size});
-            size_bytes = offset + size;
-        }
-        submit();
-    } else {
-        for (const ImageId image_id : download_images) {
-            DownloadImageMemory(image_id, true);
-        }
+    for (const ImageId image_id : download_images) {
+        DownloadImageMemory(image_id, true);
     }
     download_images.clear();
-    // bbport: copied with the work recorded so far and written to guest memory once the GPU
-    // has done it, without waiting here: the game reads them on the CPU a frame or more later.
-    for (const ImageId image_id : tiny_download_images) {
-        DownloadImageMemory(image_id, false);
-    }
-    tiny_download_images.clear();
-}
-
-// bbport: U2's aiming autofocus renders the depth under the crosshair down to a 1x1 R32F image
-// that the game reads on the CPU to set the depth of field. Render targets are not copied back
-// to guest memory (BB_READBACK_LINEAR=1 does it for linear images, waiting for the GPU at each
-// fence), so the CPU read a stale value: the focus sat at ~2 m and everything behind Drake was
-// blurred while aiming. Images of at most 4x4 pixels (1x1 of any tiling, else linear) the GPU
-// writes are now copied back after each use without waiting. BB_TINY_READBACK=1: on.
-bool TextureCache::TinyReadback(const Image& image) {
-    static const bool enabled = [] {
-        // On for Uncharted 2 (upstream fd15af1; g2-arm64: the launcher's env-u2.txt): its aim
-        // blur. Elsewhere it costs ~13% (upstream's measurement in U3's Cartagena square).
-        const char* env = std::getenv("BB_TINY_READBACK");
-        return env && env[0] == '1';
-    }();
-    const auto& size = image.info.size;
-    return enabled && image.info.guest_address != 0 && size.depth == 1 &&
-           size.width * size.height <= 16 &&
-           (!image.info.props.is_tiled || (size.width == 1 && size.height == 1));
+    pending_downloads.store(false, std::memory_order_release);
 }
 
 void TextureCache::DownloadImageMemory(ImageId image_id, bool sync) {
@@ -1173,10 +1081,8 @@ ImageView& TextureCache::FindTexture(ImageId image_id, const ImageDesc& desc, Vi
         if (readback_linear_images && (!image.info.props.is_tiled || image.info.size.width <= 8) &&
             image.info.guest_address != 0) {
             std::unique_lock lk{download_images_mutex};
+            pending_downloads.store(true, std::memory_order_release);
             download_images.emplace(image_id);
-        } else if (TinyReadback(image)) {
-            std::unique_lock lk{download_images_mutex};
-            tiny_download_images.emplace(image_id);
         }
     }
     if (refresh) {
@@ -1229,10 +1135,8 @@ ImageView& TextureCache::FindRenderTarget(ImageId image_id, const ImageDesc& des
     image.flags |= ImageFlagBits::GpuModified;
     if (readback_linear_images && (!image.info.props.is_tiled || image.info.size.width <= 8)) {
         std::unique_lock lk{download_images_mutex};
+        pending_downloads.store(true, std::memory_order_release);
         download_images.emplace(image_id);
-    } else if (TinyReadback(image)) {
-        std::unique_lock lk{download_images_mutex};
-        tiny_download_images.emplace(image_id);
     }
     image.usage.render_target = 1u;
     UpdateImage(image_id);
@@ -1962,7 +1866,6 @@ void TextureCache::DeleteImage(ImageId image_id) {
         if (download_images.contains(image_id)) {
             download_images.erase(image_id);
         }
-        tiny_download_images.erase(image_id);
         std::erase(exposure_downloads, image_id);
     }
 

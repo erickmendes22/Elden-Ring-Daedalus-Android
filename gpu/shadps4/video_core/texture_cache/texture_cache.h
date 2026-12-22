@@ -526,11 +526,7 @@ private:
     Common::LeastRecentlyUsedCache<ImageId, u64> lru_cache;
     Common::LeastRecentlyUsedCache<u64, u64> sampler_lru_cache;
     const bool readback_linear_images;
-    /// bbport: tiny render results (a few pixels) the game reads on the CPU, copied back to
-    /// guest memory without waiting (TinyReadback).
-    std::unordered_set<ImageId> tiny_download_images;
-    /// bbport: whether the image is such a result: at most 4x4 pixels, linear or 1x1.
-    [[nodiscard]] static bool TinyReadback(const Image& image);
+
     PageTable page_table;
     std::mutex mutex;
     // bbport: FindImage results for unchanged image registrations (guarded by `mutex`).
@@ -540,6 +536,7 @@ private:
     EldenWorkload::ImageEpochs image_epochs;
     std::atomic<u64> registry_generation{0};
     std::mutex samplers_mutex;
+    std::atomic<bool> pending_downloads{false};
     std::mutex download_images_mutex;
     void RebindMeta(VAddr& old_address, VAddr new_address, MetaDataInfo info);
     void RemoveMetaLocked(VAddr address, u64 owner_uid);
