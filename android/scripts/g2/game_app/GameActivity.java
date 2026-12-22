@@ -260,6 +260,10 @@ public class GameActivity extends SDLActivity {
                 boolean dual130 = false; // Superseded experimental policy, not part of this APK.
                 Os.setenv("BB_ER_DUAL130",dual130?"1":"0",true);
                 boolean paced134 = getIntent().getBooleanExtra("er_paced134",true);
+                boolean overlap157 = baseGame && directCopy && paced134 &&
+                    opts155.getBoolean("er_overlap157",true);
+                Os.setenv("BB_ER_OVERLAP157",overlap157?"1":"0",true);
+                LogExport.note(this,"ER159 drain overlap="+overlap157+"\n");
                 boolean split134 = false; // Superseded experimental policy, not part of this APK.
                 boolean scoped134 = false; // Superseded experimental policy, not part of this APK.
                 Os.setenv("BB_DIRECT_MEMORY_ACCESS","0",true);

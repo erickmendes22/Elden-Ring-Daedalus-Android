@@ -121,6 +121,11 @@ private:
         u64 before, after;
         u32 index; ///< the gap's place among the frame's gaps
     };
+    struct GapGroup157 {
+        double sum{}, peak{};
+        u64 count{}, over4{};
+    };
+    std::array<GapGroup157,4> intervals157{};
     std::vector<Gap> last_gaps;
     u32 last_gap_count = 0;
     u64 frames = 0;

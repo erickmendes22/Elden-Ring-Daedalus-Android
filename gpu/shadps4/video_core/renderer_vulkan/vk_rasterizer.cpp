@@ -1645,6 +1645,51 @@ void Rasterizer::RunDrawPacket(void* context, const u8* data, u32 size) {
         return;
     }
     const auto& packet = *reinterpret_cast<const DrawPacket*>(data);
+    // Only at a packet boundary, before touching the new draw's snapshots,
+    // bindings or ring allocations. The previous draw was fully stamped.
+    static const bool boundary157 = [] {
+        const auto* early = std::getenv("BB_ELDEN_EARLY_SUBMIT");
+        const auto* forced = std::getenv("BB_MIDFRAME_FLUSH");
+        return (!early || *early != '0') && (!forced || !std::atoi(forced)) &&
+            EldenCandidate::Standalone("BB_ER_OVERLAP157") &&
+            EldenCandidate::Standalone("BB_ER_PACED134") &&
+            EldenCandidate::Standalone("BB_ER_DIRECT118") &&
+            !EldenCandidate::Standalone("BB_ELDEN_EMPTY239");
+    }();
+    if (boundary157 && packet.kind == PacketKind::Draw && self.elden_advance &&
+        BbSettings::Get().elden_ring && self.scheduler.OpenColors157() >= 3 &&
+        !self.skin_batch && !self.attachment_feedback_loop && !self.runtime.HasImageBarriers() &&
+        (!self.elden_submitted || self.paced134.sent) && !FrameCapture::Active() &&
+        !Trail::Active(self.scheduler) && !g_gpu_checkpoints && !g_gpu_checkpoints_nv &&
+        !EmulatorSettings.IsPatchShaders()) {
+        const auto& key = static_cast<const GraphicsPipeline*>(packet.pipeline)->GetGraphicsKey();
+        const unsigned colors = std::bit_width(key.mrt_mask);
+        const bool draining = self.draw_pipe->ProducerDraining();
+        const auto left = draining ? self.draw_pipe->SubmissionTail() : 0;
+        if (self.paced134.Boundary157(self.scheduler.OpenColors157(), colors, draining, left)) {
+            ++self.overlap_checks;
+            const auto pending = self.PendingSubmissions();
+            static const bool rescue158 = EldenCandidate::Standalone("BB_ER_RESCUE140");
+            if (!self.paced134.Admit158(pending, draining,
+                    self.scheduler.SubmittedTick() + 1 == self.scheduler.CurrentTick(), rescue158)) {
+                ++self.overlap_busy;
+            } else if (!self.scheduler.TrySubmitStored157()) {
+                ++self.overlap_refused;
+            } else {
+                // The normal BeginRendering path orders the next LOAD with
+                // color_stores and depth_stores, including across command buffers.
+                self.overlap_tail.fetch_add(static_cast<unsigned>(left), std::memory_order_relaxed);
+                self.overlap_geometry.fetch_add(self.paced134.geometry - self.paced134.last_geometry,
+                                                std::memory_order_relaxed);
+                self.paced134.Sent(true, static_cast<unsigned>(pending));
+                self.elden_submitted = self.elden_refed = true;
+                if (pending == 2) ++self.overlap_two;
+                ++self.overlap_sent;
+                if (draining) ++self.overlap_draining;
+                ++BbStats::midframe_flushes;
+            }
+        }
+    }
     const u8* in = data + sizeof(DrawPacket);
     const auto* blocks = reinterpret_cast<const u16*>(in);
     in += AlignPacket(packet.num_blocks * sizeof(u16));
@@ -1812,8 +1857,8 @@ void Rasterizer::RunDrawPacket(void* context, const u8* data, u32 size) {
         const auto* env = std::getenv("BB_ELDEN_SECOND_CLOSED_FEED");
         return !env || *env != '0';
     }();
-    const auto publish_geometry = [&](bool open) {
-        self.scheduler.Flush();
+    const auto publish_geometry = [&](bool open, bool submitted159 = false) {
+        if (!submitted159) self.scheduler.Flush();
         if (open) {
             // Resuming dynamic rendering loads the attachments stored by
             // the preceding submission, even if their layouts are unchanged.
@@ -1857,7 +1902,33 @@ void Rasterizer::RunDrawPacket(void* context, const u8* data, u32 size) {
         const bool split = paced_split134 && safe && geometry &&
             self.scheduler.StoredGeometry() && self.scheduler.versions.count &&
             self.scheduler.versions.entries[0].transfer;
-        if (self.paced134.Probe(geometry, draining, left, closed, split)) {
+        const bool probe159 = self.paced134.Probe(geometry, draining, left, closed, split);
+        const bool transfer159 = safe && self.scheduler.IsRendering() &&
+            self.scheduler.versions.count == 1 && self.scheduler.versions.entries[0].transfer;
+        if (boundary157 && (closed || transfer159) && cs && !indirect &&
+            cs->dim_x == 45 && cs->dim_y == 1 && cs->dim_z == 1 &&
+            static_cast<const ComputePipeline*>(packet.pipeline)
+                ->GetStage(Shader::SwStage::Compute).pgm_hash == 0xd32275e0ULL &&
+            !Trail::Active(self.scheduler) && !g_gpu_checkpoints && !g_gpu_checkpoints_nv &&
+            !EmulatorSettings.IsPatchShaders() &&
+            self.paced134.CopyBoundary159(draining, left, 0, true, rescue140)) {
+            const auto pending159 = self.PendingSubmissions();
+            const bool submitted159 = self.scheduler.SubmittedTick() + 1 == self.scheduler.CurrentTick();
+            ++self.copy_checks159;
+            if (pending159 <= 2 && self.paced134.CopyBoundary159(draining, left,
+                    static_cast<unsigned>(pending159), submitted159, rescue140) &&
+                (closed ? self.scheduler.TrySubmitReady() : self.scheduler.TrySubmitStored157())) {
+                publish_geometry(transfer159, true);
+                self.paced134.Sent(true, static_cast<unsigned>(pending159));
+                self.elden_submitted = self.elden_refed = true;
+                ++self.copy_sent159;
+                if (draining) ++self.copy_drain159;
+                self.copy_left159.fetch_add(static_cast<unsigned>(left), std::memory_order_relaxed);
+                ++BbStats::midframe_flushes;
+                return;
+            }
+        }
+        if (probe159) {
             ++self.paced_checks;
             const auto pending64 = self.PendingSubmissions();
             const auto pending = static_cast<unsigned>(std::min<u64>(pending64, 5));
@@ -1872,7 +1943,11 @@ void Rasterizer::RunDrawPacket(void* context, const u8* data, u32 size) {
                 pending, closed, self.scheduler.SubmittedTick() + 1 == self.scheduler.CurrentTick());
             self.paced134.extra_min_packets = earlier155 ? 128 : 256;
             if (self.scheduler.DeliveryDiagnostics()) self.scheduler.NoteProbe(pending64, earlier155);
-            if (!self.paced134.Accept(pending)) {
+            const bool direct45 = boundary157 && rescue140 && closed && cs && !indirect &&
+                cs->dim_x == 45 && cs->dim_y == 1 && cs->dim_z == 1 &&
+                static_cast<const ComputePipeline*>(packet.pipeline)
+                    ->GetStage(Shader::SwStage::Compute).pgm_hash == 0xd32275e0ULL;
+            if (self.paced134.HoldCopy158(direct45, pending) || !self.paced134.Accept(pending)) {
                 ++self.paced_busy;
             } else {
                 // OnSubmit runs synchronously on the recording front end. Do
@@ -2178,6 +2253,15 @@ void Rasterizer::PrintPipeStats() {
         pending_probes = pending_hits = 0;
         std::printf("Elden full shadows: %u early feeds over %.2f s\n",
                     elden_early_feeds.exchange(0), seconds);
+        if (scheduler.DeliveryDiagnostics()) {
+            std::printf("ER159 copy checks=%u sent=%u draining=%u packetsLeft=%u\n",
+                copy_checks159.exchange(0), copy_sent159.exchange(0),
+                copy_drain159.exchange(0), copy_left159.exchange(0));
+            std::printf("ER158 drain seconds=%.3f acceptedTwo=%u checks=%u busy=%u refused=%u sent=%u draining=%u tailSum=%u geometrySum=%u\n",
+                seconds, overlap_two.exchange(0), overlap_checks.exchange(0), overlap_busy.exchange(0),
+                overlap_refused.exchange(0), overlap_sent.exchange(0), overlap_draining.exchange(0),
+                overlap_tail.exchange(0), overlap_geometry.exchange(0));
+        }
         if (paced_checks.load(std::memory_order_relaxed) || paced_primary.load(std::memory_order_relaxed))
             std::printf("ER134 queue seconds=%.3f primary=%u checks=%u sent=%u open=%u busy=%u blocked=%u\n",
                         seconds, paced_primary.exchange(0), paced_checks.exchange(0),

@@ -185,6 +185,16 @@ bool GpuProfiler::Collect(u32 which) {
             const auto& labels = keys[which];
             u32 next = i + 1;
             if (next < labels.size() && labels[next] == PrefixKey) ++next;
+            if (scheduler.DeliveryDiagnostics()) {
+                constexpr u64 copy = 0xe2160000d32275e0ULL;
+                const unsigned group = (i && labels[i-1] == copy ? 2u : 0u) |
+                    (next < labels.size() && labels[next] == copy ? 1u : 0u);
+                auto& g = intervals157[group];
+                g.sum += ms;
+                g.peak = std::max(g.peak, ms);
+                ++g.count;
+                if (ms >= 4.) ++g.over4;
+            }
             gaps.push_back({ms, i > 0 ? labels[i - 1] : 0,
                             next < labels.size() ? labels[next] : 0, u32(gaps.size())});
         }
@@ -220,6 +230,15 @@ void GpuProfiler::Print() {
     }
     // A queue interval may include presentation and semaphore dependencies.
     // Do not interpret it as recoverable idle time or mix it with legacy gaps.
+    if (scheduler.DeliveryDiagnostics()) {
+        for (unsigned i=0; i<intervals157.size(); ++i) {
+            const auto g = intervals157[i];
+            std::printf("ER157 GPU before45=%u after45=%u samples=%llu n=%llu over4=%llu msPerSample=%.4f maxMs=%.4f\n",
+                i>>1, i&1, (unsigned long long)frames, (unsigned long long)g.count,
+                (unsigned long long)g.over4, g.sum / frames, g.peak);
+        }
+        intervals157 = {};
+    }
     const auto prefix = totals.find(PrefixKey);
     std::printf("ER queue boundary v2: prefix_ms=%.4f per detailed interval\n",
                 prefix == totals.end() ? 0.0 : prefix->second.ms / frames);

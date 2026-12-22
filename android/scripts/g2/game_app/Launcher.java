@@ -467,6 +467,8 @@ public class Launcher extends Activity {
         check(games, er("Paced GPU queue (experimental)", "Alimentação antecipada da GPU (experimental)"), "er_paced134", true);
         check(games, er("Bounded GPU queue look-ahead", "Antecipação limitada com fila ocupada"), "er_rescue140", true);
         check(games, er("Compact exact texture cache (experimental)", "Cache exato de texturas compacto (experimental)"), "er_memo135", true);
+        check(games, er("1.00 G-buffer delivery at pass change (ER159)",
+                        "1.00 Envio do G-buffer na troca de passagem (ER159)"), "er_overlap157", true);
         check(games, er("Early closed submission (ER155)", "Envio fechado antecipado (ER155)"), "er_feed155", true);
         check(games, er("Shader optimizations (ER155)", "Otimizações de shaders (ER155)"), "er_shader155", true);
         check(games, er("Selective water VRS (experimental)", "VRS seletivo na água (experimental)"), "er_water155", false);

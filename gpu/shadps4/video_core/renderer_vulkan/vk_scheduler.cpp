@@ -954,16 +954,32 @@ void Scheduler::ReportDelivery(unsigned advanced, double seconds) {
                 (unsigned long long)n, double(pns)/1e6, (unsigned long long)r, double(rns)/1e6);
 }
 
-bool Scheduler::SubmitExecution(SubmitInfo& info, bool automatic) {
+bool Scheduler::SubmitExecution(SubmitInfo& info, bool automatic, bool stored157) {
     FrontCheck check{this, "SubmitExecution"};
     const bool defer = (automatic || DeferredSubmitWanted()) && IsRecordingDeferred();
     std::unique_lock lk{submit_mutex, std::defer_lock};
     if (automatic) {
         // No spinning or polling the GPU timeline. If the recorder is still
         // submitting or a sparse bind needs the queue, keep recording.
-        if (!defer || !on_submit || !queue_work_pending || IsRendering() ||
-            versions.count || DeferredSubmitsPending() || queue_work_pending() ||
-            !lk.try_lock()) return false;
+        if (!defer || !on_submit || !queue_work_pending || DeferredSubmitsPending() ||
+            queue_work_pending()) return false;
+        if (stored157) {
+            if (!StoredGeometry() || dynamic_state.feedback_loop_enabled ||
+                render_state.width != 1280 || render_state.height != 720 ||
+                render_state.num_layers != 1 || versions.count > 1 ||
+                (versions.count && (!versions.entries[0].transfer ||
+                 versions.entries[0].tick != CurrentTick()))) return false;
+        } else if (IsRendering() || versions.count) {
+            return false;
+        }
+        if (!lk.try_lock()) return false;
+        // No pass mutation until all refusal paths have been exhausted.
+        // Do not seal an optimized render area or elide a stencil store at
+        // this new boundary. Materialize the pending transfer on its own tick.
+        if (stored157) {
+            pass_bounds = nullptr;
+            EndRendering(BbStats::RenderBreak::Submit);
+        }
         scene_copies.Flush();
     } else {
         scene_copies.Flush();

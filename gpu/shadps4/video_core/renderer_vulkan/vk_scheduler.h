@@ -734,6 +734,13 @@ public:
         SubmitInfo info{};
         return SubmitExecution(info, true);
     }
+    unsigned OpenColors157() const noexcept {
+        return is_rendering ? render_state.num_color_attachments : 0;
+    }
+    bool TrySubmitStored157() {
+        SubmitInfo info{};
+        return SubmitExecution(info, true, true);
+    }
     void TraceProducer();
     bool DeliveryDiagnostics() const;
     void NoteProbe(u64 pending, bool earlier);
@@ -1173,7 +1180,7 @@ private:
 
     void RecorderThread(std::stop_token stoken);
 
-    bool SubmitExecution(SubmitInfo& info, bool automatic = false);
+    bool SubmitExecution(SubmitInfo& info, bool automatic = false, bool stored157 = false);
 
     /// g2-arm64: the queue submission of the recorded command buffer (submit_mutex held).
     void QueueSubmit(vk::CommandBuffer cmdbuf, SubmitInfo& info, u64 signal_value);

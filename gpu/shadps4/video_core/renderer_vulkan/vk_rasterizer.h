@@ -587,6 +587,9 @@ private:
         return w;
     }();
     bool paced_mid_submit{};
+    std::atomic<unsigned> copy_checks159{}, copy_sent159{}, copy_drain159{}, copy_left159{};
+    std::atomic<unsigned> overlap_checks{}, overlap_busy{}, overlap_refused{},
+        overlap_sent{}, overlap_two{}, overlap_draining{}, overlap_tail{}, overlap_geometry{};
     std::atomic<unsigned> paced_checks{}, paced_busy{}, paced_blocked{}, paced_sent{}, paced_open{}, paced_primary{};
     std::array<std::atomic<unsigned>,6> paced_pending_bins{}, paced_sent_bins{};
     std::atomic<unsigned> paced_task_checks{}, paced_task_sent{}, paced_rescued{}, paced_rescue_packets{}, paced_rescue_geometry{};

@@ -5,6 +5,38 @@ namespace EldenFeed131 {
 struct Window {
     unsigned packets{}, next{64}, last{}, sent{}, geometry{};
     bool open_used{};
+    unsigned last_geometry{};
+    // Called after the copy packet has been stamped. A geometry prefix
+    // may be delivered only once, including the later MRT fallback.
+    bool CopyBoundary159(bool draining, std::uint64_t left, unsigned pending,
+                         bool submitted, bool rescue) const noexcept {
+        if (open_used || sent >= limit || pending > 2 || !submitted ||
+            geometry - last_geometry < 128 || packets - last < 128 ||
+            (draining && left < 128)) return false;
+        if (!draining && geometry < 512) return false;
+        if (pending == 2 && (!rescue || extra_sent >= extra_limit)) return false;
+        return true;
+    }
+    // Keep one of the existing rescue slots for graphics. Never remove a
+    // copy or a dependency. Only postpone a speculative submission.
+    bool HoldCopy158(bool direct45, unsigned pending) const noexcept {
+        return direct45 && pending >= 2 && sent && !open_used &&
+               geometry == last_geometry;
+    }
+    bool Admit158(std::uint64_t pending, bool draining, bool submitted,
+                  bool rescue) const noexcept {
+        if (pending <= (draining ? 1u : 0u)) return true;
+        return pending == 2 && draining && submitted && rescue &&
+               extra_sent < extra_limit && sent < limit && !open_used;
+    }
+    // A previously recorded 720p G-buffer must end when the number of
+    // attachments changes. Do not create an extra store/load mid-pass.
+    bool Boundary157(unsigned from, unsigned to, bool draining,
+                     std::uint64_t left) const noexcept {
+        return from >= 3 && from <= 8 && to <= 8 && from != to &&
+               (!draining || left >= 128) && !open_used && sent < limit &&
+               packets - last >= 128 && geometry - last_geometry >= 128;
+    }
     unsigned extra_sent{}, task_next{};
     unsigned limit{3}, spacing{144}, tail_min{128};
     bool adaptive{};
@@ -48,6 +80,7 @@ struct Window {
         extra_sent += pending > 1;
         ++sent;
         last = packets;
+        last_geometry = geometry;
         next = packets + spacing;
         open_used |= open;
     }
