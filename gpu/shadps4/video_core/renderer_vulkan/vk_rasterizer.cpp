@@ -1779,6 +1779,141 @@ void Rasterizer::RunDrawPacket(void* context, const u8* data, u32 size) {
     // Streaming can keep the pass open across the normal mid-frame boundary.
     // Never flush an unstored attachment or pull the first batch forward.
     static const bool stream119 = EldenCandidate::Standalone("BB_ER_DIRECT118");
+    // Stage A is already draining. Publish one closed prefix through the
+    // normal path, never split an open pass or wait for a busy GPU here.
+    static const bool paced_enabled134 = EldenCandidate::Standalone("BB_ER_PACED134");
+    static const bool paced_split134 = EldenCandidate::Standalone("BB_ER_SPLIT134");
+    // Keep at most one earlier GPU submission outstanding. Unlike a zero-only
+    // probe, this can hand off useful work before the previous batch finishes.
+    // All actual submits retain the existing normal scheduler path.
+    if (paced_enabled134 && stream119 && feed && !original_feed && self.elden_advance &&
+        (!self.elden_submitted || self.paced134.sent) && BbSettings::Get().elden_ring &&
+        !FrameCapture::Active()) {
+        const bool geometry = packet.kind == PacketKind::Draw &&
+            static_cast<const GraphicsPipeline*>(packet.pipeline)->IsEldenGbuffer();
+        const bool draining = self.draw_pipe->ProducerDraining();
+        const auto left = draining ? self.draw_pipe->SubmissionTail() : 0;
+        const bool safe = !self.skin_batch && !self.attachment_feedback_loop &&
+            !self.fault_process_pending && !self.runtime.HasImageBarriers();
+        const bool closed = safe && !self.scheduler.IsRendering() && !self.scheduler.versions.count;
+        const bool split = paced_split134 && safe && geometry &&
+            self.scheduler.StoredGeometry() && self.scheduler.versions.count &&
+            self.scheduler.versions.entries[0].transfer;
+        if (self.paced134.Probe(geometry, draining, left, closed, split)) {
+            ++self.paced_checks;
+            if (!self.paced134.Accept(static_cast<unsigned>(self.PendingSubmissions()))) {
+                ++self.paced_busy;
+            } else {
+                // OnSubmit runs synchronously on the recording front end. Do
+                // not restart the window for one of its own bounded feeds.
+                self.paced_mid_submit = true;
+                const bool accepted = closed ? self.scheduler.TrySubmitReady() : split;
+                if (accepted && !closed) publish_geometry(true);
+                self.paced_mid_submit = false;
+                if (!accepted) {
+                    ++self.paced_blocked;
+                } else {
+                    // Open scopes use the original stream119 store/restore barrier
+                    // and are limited to one split. Closed scopes use deferred submit.
+                    if (!closed) {
+                        ++self.paced_open;
+                    }
+                    self.paced134.Sent(!closed);
+                    self.elden_submitted = self.elden_refed = true;
+                    ++self.paced_sent;
+                    if (BbStats::Enabled()) {
+                        ++self.feed_total;
+                        self.feed_draws.fetch_add(self.paced134.geometry, std::memory_order_relaxed);
+                        if (draining) ++self.feed_draining;
+                        if (!closed) ++self.feed_open;
+                    }
+                    ++BbStats::midframe_flushes;
+                    return;
+                }
+            }
+        }
+    }
+    static const bool tail_enabled124 = EldenCandidate::Standalone("BB_ER_TAIL124");
+    static const bool open_enabled124 = EldenCandidate::Standalone("BB_ER_OPEN124");
+    static const bool prefix_enabled129 = EldenCandidate::Standalone("BB_ER_PREFIX129");
+    static const bool dual_enabled130 = EldenCandidate::Standalone("BB_ER_DUAL130");
+    if (dual_enabled130 && stream119 && feed && !original_feed && self.elden_advance &&
+        self.tail124.second_pending && BbSettings::Get().elden_ring && !FrameCapture::Active()) {
+        const bool geometry = packet.kind == PacketKind::Draw &&
+            static_cast<const GraphicsPipeline*>(packet.pipeline)->IsEldenGbuffer();
+        const bool draining = self.draw_pipe->ProducerDraining();
+        const auto left = draining ? self.draw_pipe->SubmissionTail() : 0;
+        const bool closed = !self.scheduler.IsRendering() && !self.skin_batch &&
+            !self.attachment_feedback_loop && !self.fault_process_pending &&
+            !self.scheduler.versions.count && !self.runtime.HasImageBarriers();
+        if (self.tail124.Second(geometry, draining, left, closed)) {
+            ++self.dual_checks;
+            if (self.PendingSubmissions() == 0) {
+                self.tail124.second_pending = false;
+                ++self.dual_sent;
+                if (BbStats::Enabled()) ++self.feed_second;
+                publish_geometry(false);
+                ++BbStats::midframe_flushes;
+                return;
+            }
+        }
+    }
+    if ((prefix_enabled129 || dual_enabled130) && stream119 && feed && !original_feed && self.elden_advance &&
+        !self.elden_submitted && !self.elden_refed && BbSettings::Get().elden_ring &&
+        !FrameCapture::Active()) {
+        const bool pre_geometry = self.elden_geometry == 0 &&
+            !(packet.kind == PacketKind::Draw &&
+              static_cast<const GraphicsPipeline*>(packet.pipeline)->IsEldenGbuffer());
+        const bool draining = self.draw_pipe->ProducerDraining();
+        const auto left = draining ? self.draw_pipe->SubmissionTail() : 0;
+        const bool closed = !self.scheduler.IsRendering() && !self.skin_batch &&
+            !self.attachment_feedback_loop && !self.fault_process_pending &&
+            !self.scheduler.versions.count && !self.runtime.HasImageBarriers();
+        if (self.tail124.Prefix(pre_geometry, draining, left, closed)) {
+            ++self.prefix_checks;
+            if (self.PendingSubmissions() == 0 &&
+                (dual_enabled130 || self.scheduler.TrySubmitReady())) {
+                self.elden_submitted = self.elden_refed = true;
+                if (dual_enabled130) {
+                    publish_geometry(false);
+                    self.tail124.second_pending = true;
+                }
+                ++self.prefix_sent;
+                if (BbStats::Enabled()) {
+                    ++self.feed_total;
+                    if (draining) ++self.feed_draining;
+                }
+                ++BbStats::midframe_flushes;
+                return;
+            }
+        }
+    }
+    if (tail_enabled124 && stream119 && feed && !original_feed && self.elden_advance &&
+        !self.elden_submitted && !self.elden_refed && BbSettings::Get().elden_ring &&
+        !self.scheduler.IsRendering() && !self.skin_batch && !self.attachment_feedback_loop &&
+        !self.fault_process_pending && !self.scheduler.versions.count &&
+        !self.runtime.HasImageBarriers() && !FrameCapture::Active()) {
+        const auto left = self.draw_pipe->SubmissionTail();
+        if (self.tail124.Probe(left, self.elden_geometry, true)) {
+            ++self.tail_checks;
+            const auto pending = self.PendingSubmissions();
+            if (pending != 0) ++self.tail_busy;
+            if (pending == 0) {
+                self.elden_submitted = self.elden_refed = true;
+                self.elden_first_feed = self.elden_geometry;
+                ++self.tail_sent;
+                self.tail_left.fetch_add(static_cast<unsigned>(left), std::memory_order_relaxed);
+                if (BbStats::Enabled()) {
+                    ++self.feed_total;
+                    ++self.feed_draining;
+                    self.feed_draws.fetch_add(self.elden_geometry, std::memory_order_relaxed);
+                }
+                publish_geometry(false);
+                ++BbStats::midframe_flushes;
+                return;
+            }
+        }
+    }
     if (stream119 && feed && self.elden_advance && !original_feed &&
         BbSettings::Get().elden_ring && !self.elden_refed && !FrameCapture::Active() &&
         packet.kind == PacketKind::Draw &&
@@ -1788,16 +1923,37 @@ void Rasterizer::RunDrawPacket(void* context, const u8* data, u32 size) {
             self.scheduler.versions.count && self.scheduler.versions.entries[0].transfer;
         const bool final_batch = self.elden_submitted && next == 877 &&
             (self.elden_first_feed == 483 || self.elden_first_feed == 491);
-        if ((initial || final_batch) && !self.skin_batch && !self.attachment_feedback_loop &&
+        const bool eligible_window = open_enabled124 && !self.elden_submitted &&
+            next >= self.tail124.next_geometry && next <= 608 &&
+            self.scheduler.versions.count && self.scheduler.versions.entries[0].transfer;
+        const bool draining = (initial || final_batch || eligible_window) &&
+            self.draw_pipe->ProducerDraining();
+        const auto left = eligible_window && draining ? self.draw_pipe->SubmissionTail() : 0;
+        const bool stored = (initial || final_batch || eligible_window) &&
+            self.scheduler.StoredGeometry();
+        const bool safe = eligible_window && !self.skin_batch && !self.attachment_feedback_loop &&
+            !self.fault_process_pending && !self.runtime.HasImageBarriers() && stored;
+        // The original open-scope implementation materializes the pending
+        // transfer versions on EndRendering. Keep its exact eligibility.
+        const bool adaptive = eligible_window && self.tail124.Open(next,left,draining,safe);
+        if (adaptive) ++self.tail_open_checks;
+        const bool can_publish = (adaptive || initial || final_batch) && !self.skin_batch && !self.attachment_feedback_loop &&
             !self.fault_process_pending && !self.runtime.HasImageBarriers() &&
-            !self.draw_pipe->ProducerDraining() && self.scheduler.StoredGeometry() &&
-            self.PendingSubmissions() <= (initial ? 0u : 1u)) {
+            (!draining || (adaptive && left >= 256)) && stored &&
+            self.PendingSubmissions() <= ((initial || adaptive) ? 0u : 1u);
+        if (adaptive && !can_publish) ++self.tail_busy;
+        if (can_publish) {
             self.elden_geometry = next;
             self.elden_submitted = true;
-            self.elden_refed = final_batch;
-            if (initial) self.elden_first_feed = next;
+            self.elden_refed = final_batch || adaptive;
+            if (initial || adaptive) self.elden_first_feed = next;
+            if (adaptive) {
+                ++self.tail_sent;
+                ++self.tail_open_sent;
+                self.tail_left.fetch_add(static_cast<unsigned>(left), std::memory_order_relaxed);
+            }
             if (BbStats::Enabled()) {
-                if (initial) {
+                if (initial || adaptive) {
                     self.feed_total.fetch_add(1, std::memory_order_relaxed);
                     self.feed_draws.fetch_add(next, std::memory_order_relaxed);
                     self.feed_open.fetch_add(1, std::memory_order_relaxed);
@@ -1946,6 +2102,22 @@ void Rasterizer::PrintPipeStats() {
         pending_probes = pending_hits = 0;
         std::printf("Elden full shadows: %u early feeds over %.2f s\n",
                     elden_early_feeds.exchange(0), seconds);
+        if (paced_checks.load(std::memory_order_relaxed) || paced_primary.load(std::memory_order_relaxed))
+            std::printf("ER134 queue seconds=%.3f primary=%u checks=%u sent=%u open=%u busy=%u blocked=%u\n",
+                        seconds, paced_primary.exchange(0), paced_checks.exchange(0),
+                        paced_sent.exchange(0), paced_open.exchange(0), paced_busy.exchange(0),
+                        paced_blocked.exchange(0));
+        if (dual_checks.load(std::memory_order_relaxed))
+            std::printf("ER130 dual seconds=%.3f checks=%u sent=%u\n",
+                        seconds, dual_checks.exchange(0), dual_sent.exchange(0));
+        if (prefix_checks.load(std::memory_order_relaxed))
+            std::printf("ER129 prefix seconds=%.3f checks=%u sent=%u\n",
+                        seconds, prefix_checks.exchange(0), prefix_sent.exchange(0));
+        if (tail_checks.load(std::memory_order_relaxed) || tail_open_checks.load(std::memory_order_relaxed))
+            std::printf("ER124 adaptive seconds=%.3f closedChecks=%u openChecks=%u sent=%u openSent=%u busy=%u packetsLeftSum=%u\n",
+                        seconds, tail_checks.exchange(0), tail_open_checks.exchange(0),
+                        tail_sent.exchange(0), tail_open_sent.exchange(0),
+                        tail_busy.exchange(0), tail_left.exchange(0));
         const auto feeds = feed_total.exchange(0);
         const auto draws = feed_draws.exchange(0);
         std::printf("Elden geometry over %.1f s: %u submissions, %u draining, %u open, %.1f draws at feed\n",
@@ -4082,8 +4254,25 @@ void Rasterizer::Finish() {
 }
 
 void Rasterizer::OnSubmit() {
-    DrainDrawPipe();
+    // IdleStats can issue this drain itself. Without profiling, keep the
+    // same explicit submission-end reason so the safe tail policy works.
+    if (EldenCandidate::Standalone("BB_ER_TAIL124") ||
+        EldenCandidate::Standalone("BB_ER_OPEN124") ||
+        EldenCandidate::Standalone("BB_ER_PREFIX129") ||
+        EldenCandidate::Standalone("BB_ER_DUAL130") ||
+        EldenCandidate::Standalone("BB_ER_PACED134")) {
+        DrainDrawPipe(DrawPipe::ReasonSubmissionEnd);
+    } else {
+        DrainDrawPipe();
+    }
     ready_batch = {};
+    tail124 = {};
+    if (!paced_mid_submit) {
+        paced134 = {};
+        paced134.Configure(32,64,4);
+        paced134.adaptive = true;
+        if (BbStats::Enabled() && OnStageA()) ++paced_primary;
+    }
     elden_geometry = 0;
     delivery_probe = 48;
     static const bool old_window = [] {
@@ -6107,19 +6296,12 @@ void Rasterizer::BindTextures(const Shader::Info& stage, const PreparedStage* pr
         // Remember the set: the same T#s resolve the same way while no image is (un)registered.
         set_slot->key = probe.key;
         set_slot->stage = &stage;
-        std::copy_n(prepared->image_hashes, stage.images.size(), set_slot->hashes.begin());
         if (probe.bucket) probe.bucket->Commit(probe.way, probe.key);
         set_slot->generation = texture_cache.RegistryGeneration();
         set_slot->scene_generation = scene_targets->Generation();
         set_slot->count = static_cast<u32>(stage.images.size());
-        std::copy_n(resolved.begin(), set_slot->count, set_slot->entries.begin());
-        if (elden_set) {
-            if (!set_slot->exact_sharps) {
-                set_slot->exact_sharps = std::make_unique<std::array<AmdGpu::Image, TextureSet::MaxImages>>();
-            }
-            std::memcpy(set_slot->exact_sharps->data(), prepared->image_sharps,
-                        set_slot->count * sizeof(AmdGpu::Image));
-        }
+        texture_sets.Save(*set_slot,set_slot->count,prepared->image_hashes,
+                          elden_set ? prepared->image_sharps : nullptr,resolved.data());
     } else if (set_slot && (!probe.bucket || set_slot->key == probe.key)) {
         set_slot->key = 0;
     }
@@ -6283,11 +6465,8 @@ bool Rasterizer::BindTexturesFromSet(const Shader::Info& stage, const PreparedSt
     u64 generation = texture_cache.RegistryGeneration();
     const bool key_match = set.key == key && set.stage == &stage && set.count == count &&
                            set.scene_generation == scene_targets->Generation() &&
-                           std::equal(set.hashes.begin(), set.hashes.begin() + count,
-                                      prepared->image_hashes) &&
-                           (!elden || (set.exact_sharps &&
-                            std::memcmp(set.exact_sharps->data(), prepared->image_sharps,
-                                        count * sizeof(AmdGpu::Image)) == 0));
+                           texture_sets.Equal(set,count,prepared->image_hashes,
+                                              elden ? prepared->image_sharps : nullptr);
     bool regional=false;
     static const bool regional_sets=[] {
         const char* env=std::getenv("BB_ELDEN_TEXTURE_SET_REGIONAL");
@@ -6297,7 +6476,7 @@ bool Rasterizer::BindTexturesFromSet(const Shader::Info& stage, const PreparedSt
         if(BbStats::Enabled())BbStats::elden_texture_set_regional_checks.fetch_add(1,std::memory_order_relaxed);
         BbStats::Timer regional_timer{BbStats::t_elden_texture_set_regional};
         regional=texture_cache.ValidateExactTextureSetEpochs(
-            std::span<const TextureSetEntry>{set.entries.data(),count},set.generation,generation);
+            std::span<const TextureSetEntry>{texture_sets.Data(set,count),count},set.generation,generation);
     }
     const bool match=key_match && (set.generation==generation || regional);
     if (!match) {
@@ -6320,7 +6499,7 @@ bool Rasterizer::BindTexturesFromSet(const Shader::Info& stage, const PreparedSt
     std::array<VideoCore::Image*, TextureSet::MaxImages> live;
     // Every image still has the backing its view belongs to and needs no refresh.
     for (u32 i = 0; i < count; ++i) {
-        const auto& entry = set.entries[i];
+        const auto& entry = texture_sets.Data(set,count)[i];
         if (!entry.id) {
             continue;
         }
@@ -6374,7 +6553,7 @@ bool Rasterizer::BindTexturesFromSet(const Shader::Info& stage, const PreparedSt
         // HelperEligible excludes Elden. GetImage above already touched the
         // LRU. No registration, allocation of images or transition in this loop.
         for (u32 i = 0; i < count; ++i) {
-            const auto& entry = set.entries[i];
+            const auto& entry = texture_sets.Data(set,count)[i];
             if (!entry.id) {
                 image_infos.emplace_back(VK_NULL_HANDLE, VK_NULL_HANDLE, vk::ImageLayout::eGeneral);
                 continue;
@@ -6390,7 +6569,7 @@ bool Rasterizer::BindTexturesFromSet(const Shader::Info& stage, const PreparedSt
         return true;
     }
     for (u32 i = 0; i < count; ++i) {
-        const auto& entry = set.entries[i];
+        const auto& entry = texture_sets.Data(set,count)[i];
         if (!entry.id) {
             image_infos.emplace_back(VK_NULL_HANDLE, VK_NULL_HANDLE, vk::ImageLayout::eGeneral);
             continue;

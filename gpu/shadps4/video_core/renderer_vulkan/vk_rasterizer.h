@@ -2,6 +2,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #pragma once
+#include "elden_tail124.h"
+#include "elden_feed131.h"
+#include "elden_compact135.h"
+#include <cstdlib>
 #include "er223_pending.h"
 #include "elden_ready.h"
 #include "elden_scalar_writes.h"
@@ -320,11 +324,9 @@ private:
         u64 scene_generation = 0; ///< SceneTargets::Generation of the proxy views
         u32 count = 0;
         static constexpr u32 MaxImages = 16; ///< larger sets are not memoized
-        std::array<u64, MaxImages> hashes{};
-        std::array<TextureSetEntry, MaxImages> entries{};
-        std::unique_ptr<std::array<AmdGpu::Image, MaxImages>> exact_sharps;
     };
-    std::array<TextureSet, 32768> texture_sets{};
+    EldenCompact135::Table<TextureSet,u64,AmdGpu::Image,TextureSetEntry,32768> texture_sets{
+        [] {const auto* env=std::getenv("BB_ER_MEMO135");return env && env[0]=='1' && !env[1];}()};
     std::array<EldenDraw::Bucket,8192> set_directory{};
     struct SetProbe {
         EldenDraw::Bucket* bucket{};
@@ -577,6 +579,17 @@ private:
     EldenReady::State ready_batch{};
     std::atomic<unsigned> ready_first{}, ready_second{};
     bool elden_submitted = false, elden_advance = false;
+    EldenTail124::Window tail124{};
+    EldenFeed131::Window paced134 = [] {
+        EldenFeed131::Window w;
+        w.Configure(32,64,4);
+        w.adaptive = true;
+        return w;
+    }();
+    bool paced_mid_submit{};
+    std::atomic<unsigned> paced_checks{}, paced_busy{}, paced_blocked{}, paced_sent{}, paced_open{}, paced_primary{};
+    std::atomic<unsigned> prefix_checks{}, prefix_sent{}, dual_checks{}, dual_sent{};
+    std::atomic<unsigned> tail_checks{}, tail_sent{}, tail_left{}, tail_busy{}, tail_open_checks{}, tail_open_sent{};
     u32 elden_first_feed = 0, elden_second_probe = 384;
     bool elden_refed = false;
     std::atomic<unsigned> elden_early_feeds{};

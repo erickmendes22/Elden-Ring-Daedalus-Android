@@ -122,6 +122,10 @@ public:
         }();
         const bool long_end = park && reason == ReasonSubmissionEnd && PendingPackets() >= 128;
         if (long_end) park_at.store(head, std::memory_order_release);
+        // Publish the final packet serial only for submission-end drains.
+        // packets is producer-owned. The consumer never reads it directly.
+        if (reason == ReasonSubmissionEnd)
+            submission_end.store(packets, std::memory_order_release);
         drain_requested.store(true, std::memory_order_seq_cst);
         ++drains;
         const u32 slot = reason < NumReasons ? reason : ReasonRasterizer;
@@ -163,6 +167,8 @@ public:
                 std::this_thread::yield();
             }
         }
+        if (reason == ReasonSubmissionEnd)
+            submission_end.store(0, std::memory_order_release);
         drain_requested.store(false, std::memory_order_relaxed);
         const u64 waited = bb_rdtsc() - start;
         drain_cycles += waited;
@@ -191,6 +197,13 @@ public:
     }
     [[nodiscard]] bool Reached(u64 position) const noexcept {
         return consumed.load(std::memory_order_acquire) >= position;
+    }
+
+    // Called from the packet handler before packets_run advances.
+    u64 SubmissionTail() const noexcept {
+        const auto end = submission_end.load(std::memory_order_acquire);
+        const auto current = packets_run.load(std::memory_order_relaxed) + 1;
+        return end > current ? end - current : 0;
     }
 
     bool ProducerDraining() const noexcept {
@@ -353,6 +366,7 @@ private:
     // g2-arm64: a drain asleep (stage A) until consumed reaches drain_target.
     alignas(64) std::atomic<u32> drain_wake{0};
     std::atomic<bool> drain_sleeping{false};
+    std::atomic<u64> submission_end{0};
     std::atomic<u64> park_at{0};
     std::atomic<u64> drain_target{0};
     std::atomic<u32> stage_b_tid{0};

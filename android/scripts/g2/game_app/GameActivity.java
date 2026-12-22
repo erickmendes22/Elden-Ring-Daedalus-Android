@@ -236,6 +236,27 @@ public class GameActivity extends SDLActivity {
                 boolean captureNext = getIntent().getBooleanExtra("er_capture118",false);
                 Os.setenv("BB_ELDEN_BATCH117","0",true);
                 Os.setenv("BB_ER_DIRECT118",directCopy?"1":"0",true);
+                boolean tail124 = getIntent().getBooleanExtra("er_tail124",false);
+                Os.setenv("BB_ER_TAIL124",tail124?"1":"0",true);
+                boolean open124 = getIntent().getBooleanExtra("er_open124",false);
+                Os.setenv("BB_ER_OPEN124",open124?"1":"0",true);
+                boolean prefix129 = getIntent().getBooleanExtra("er_prefix129",false);
+                Os.setenv("BB_ER_PREFIX129",prefix129?"1":"0",true);
+                boolean dual130 = getIntent().getBooleanExtra("er_dual130",false);
+                Os.setenv("BB_ER_DUAL130",dual130?"1":"0",true);
+                boolean paced134 = getIntent().getBooleanExtra("er_paced134",true);
+                boolean split134 = getIntent().getBooleanExtra("er_split134",false);
+                boolean scoped134 = getIntent().getBooleanExtra("er_scoped134",false);
+                boolean memo135 = getIntent().getBooleanExtra("er_memo135",true);
+                Os.setenv("BB_ER_MEMO135",memo135?"1":"0",true);
+                LogExport.note(this,"ER135 compactMemo=" + memo135 + "\n");
+                Os.setenv("BB_ER_PACED134",paced134?"1":"0",true);
+                Os.setenv("BB_ER_SPLIT134",split134?"1":"0",true);
+                Os.setenv("BB_ELDEN_SCOPED_SUBMIT_COPY",paced134 && scoped134?"1":"0",true);
+                LogExport.note(this,"ER134 paced=" + paced134 + " split=" + split134 + " scoped=" + scoped134 + "\n");
+                LogExport.note(this,"ER130 dualFeed=" + dual130 + "\n");
+                LogExport.note(this,"ER129 prefixFeed=" + prefix129 + "\n");
+                LogExport.note(this,"ER124 closedFeed=" + tail124 + " openFeed=" + open124 + "\n");
                 Os.setenv("BB_ER_CAPTURE118",captureNext?"1":"0",true);
                 LogExport.note(this,"ER118 directCopy=" + (directCopy?"ON":"OFF")
                         + " instanceBatch=OFF captureNext=" + captureNext + "\n");
