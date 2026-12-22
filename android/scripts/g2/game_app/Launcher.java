@@ -461,8 +461,9 @@ public class Launcher extends Activity {
         check(games, er("Turbo mode (GPU)", "Modo Turbo (GPU)"), "er_gpu_turbo", false);
         note(games, er("Requests higher GPU clocks during play. May increase heat and battery use.",
                        "Solicita frequências mais altas da GPU durante o jogo. Pode aumentar o aquecimento e o consumo de bateria."));
+        check(games, er("Selective VRS 2×1", "VRS seletivo 2×1"), "er_vrs119", true);
         check(games, er("Direct Vulkan copy instead of compute (experimental)",
-                        "Cópia direta Vulkan no lugar do compute (experimental)"), "er_direct118", false);
+                        "Cópia direta Vulkan no lugar do compute (experimental)"), "er_direct118", true);
         button(games,"Choose game folder",v->{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),PICK_FOLDER);});
         {
             homeAccessButton = button(games, "Allow access to all files", v -> requestStorageAccess());
@@ -1601,7 +1602,7 @@ public class Launcher extends Activity {
             e.append("BB_ELDEN_PACED_FEED=1\nBB_ELDEN_SECOND_CLOSED_FEED=0\nBB_ELDEN_FEED_STORED=0\nBB_ELDEN_HUD210=1\n");
             e.append("BB_ELDEN_GEOMETRY211=0\n");
             e.append("BB_ELDEN_GPU211=0\n");
-            e.append("BB_ELDEN_VRS=0\nBB_ELDEN_VRS_CUTOUT=0\n");
+            e.append("BB_ELDEN_VRS=").append(prefs.getBoolean("er_vrs119",true)?"1":"0").append("\nBB_ELDEN_VRS_CUTOUT=0\n");
             e.append("BB_ELDEN_GRAPHICS_BIND_AB=1\nBB_ELDEN_DEPTH_TEST_DRAW_AB=0\n");
             e.append("BB_ELDEN_DRAW_WORK_PROFILE=0\n");
             e.append("BB_ELDEN_DRAW_CLUSTER=1\n");
@@ -1622,7 +1623,7 @@ public class Launcher extends Activity {
         if (report.length() > 0) status(report.toString());
         Intent i = new Intent(this, GameActivity.class);
         i.putExtra("er_capture118",captureNext);
-        i.putExtra("er_direct118",prefs.getBoolean("er_direct118",false));
+        i.putExtra("er_direct118",prefs.getBoolean("er_direct118",true));
         startActivity(i);
         finish();
     }

@@ -794,6 +794,7 @@ public:
         vk::DescriptorBufferInfo source, destination;
         std::array<u32,32> constants;
         u64 tick;
+        bool transfer{};
     };
     struct VersionStream {
         std::array<InputVersion, 32> entries{};

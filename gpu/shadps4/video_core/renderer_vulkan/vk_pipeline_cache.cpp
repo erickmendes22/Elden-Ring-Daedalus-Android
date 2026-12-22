@@ -25,6 +25,7 @@
 #include "shader_recompiler/elden_spirv_diagnostics.h"
 #include "shader_recompiler/elden_graphics_recovery.h"
 #include "shader_recompiler/elden_fragment_rate.h"
+#include "elden_vrs119.h"
 #include "shader_recompiler/info.h"
 #include "shader_recompiler/recompiler.h"
 #include "shader_recompiler/frontend/decode.h"
@@ -984,7 +985,7 @@ bool PipelineCache::RefreshComputeKey() {
 
 static void ResolveCoarseAttachments(Shader::RuntimeInfo& runtime,
                                      const PipelineSelection& selection, u32 exports, u64 hash) {
-    if (!selection.allow_coarse_fragment_rate) {
+    if (!selection.allow_coarse_fragment_rate || !EldenMaterial2x1(hash)) {
         runtime.hw.fs.allow_coarse_fragment_rate = false;
         return;
     }
@@ -1108,8 +1109,12 @@ PipelineCache::Result PipelineCache::GetProgram(PipelineSelection& sel, HwStage 
                                                 const Shader::ShaderParams& params,
                                                 Shader::Backend::Bindings& binding) {
     auto runtime_info = BuildRuntimeInfo(sel, hw_stage, sw_stage);
+    if (hw_stage == HwStage::Fragment && !EldenMaterial2x1(params.hash)) {
+        runtime_info.hw.fs.allow_coarse_fragment_rate = false;
+        runtime_info.hw.fs.constant_sample_index = false;
+    }
     if (hw_stage == HwStage::Fragment && Shader::EldenCutoutVrsShader(params.hash) &&
-        BbSettings::Get().elden_ring && !instance.IsEldenVrsEnabled() &&
+        BbSettings::Get().elden_ring &&
         Shader::NativeCenterEnabled() && instance.GetLimits().standardSampleLocations &&
         !EmulatorSettings.IsPatchShaders()) {
         const auto& regs = *sel.regs;

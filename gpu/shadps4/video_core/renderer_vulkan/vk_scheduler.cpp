@@ -416,6 +416,20 @@ void Scheduler::EndRendering(BbStats::RenderBreak reason) {
             Record([job, last=i+1==n](vk::CommandBuffer cmd) {
                 using S=vk::PipelineStageFlagBits2;
                 using A=vk::AccessFlagBits2;
+                if (job.transfer) {
+                    const vk::MemoryBarrier2 acquire{
+                        .srcStageMask=S::eAllCommands, .srcAccessMask=A::eMemoryWrite,
+                        .dstStageMask=S::eCopy, .dstAccessMask=A::eTransferRead|A::eTransferWrite};
+                    cmd.pipelineBarrier2(vk::DependencyInfo{.memoryBarrierCount=1,.pMemoryBarriers=&acquire});
+                    const vk::BufferCopy region{.srcOffset=job.source.offset,
+                        .dstOffset=job.destination.offset, .size=job.source.range};
+                    cmd.copyBuffer(job.source.buffer,job.destination.buffer,1,&region);
+                    const vk::MemoryBarrier2 publish{
+                        .srcStageMask=S::eCopy, .srcAccessMask=A::eTransferWrite,
+                        .dstStageMask=S::eAllCommands, .dstAccessMask=A::eMemoryRead|A::eMemoryWrite};
+                    cmd.pipelineBarrier2(vk::DependencyInfo{.memoryBarrierCount=1,.pMemoryBarriers=&publish});
+                    return;
+                }
                 const vk::MemoryBarrier2 before{
                     .srcStageMask=S::eAllCommands, .srcAccessMask=A::eMemoryWrite,
                     .dstStageMask=S::eComputeShader, .dstAccessMask=A::eShaderRead|A::eShaderWrite};

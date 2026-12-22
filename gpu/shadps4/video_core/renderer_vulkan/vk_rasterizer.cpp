@@ -1755,6 +1755,60 @@ void Rasterizer::RunDrawPacket(void* context, const u8* data, u32 size) {
         const auto* env = std::getenv("BB_ELDEN_SECOND_CLOSED_FEED");
         return !env || *env != '0';
     }();
+    const auto publish_geometry = [&](bool open) {
+        self.scheduler.Flush();
+        if (open) {
+            // Resuming dynamic rendering loads the attachments stored by
+            // the preceding submission, even if their layouts are unchanged.
+            self.scheduler.Record([](vk::CommandBuffer cmd) {
+                const vk::MemoryBarrier2 stored{
+                    .srcStageMask = vk::PipelineStageFlagBits2::eAllGraphics,
+                    .srcAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite |
+                                     vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
+                    .dstStageMask = vk::PipelineStageFlagBits2::eAllCommands,
+                    .dstAccessMask = vk::AccessFlagBits2::eMemoryRead |
+                                     vk::AccessFlagBits2::eMemoryWrite,
+                };
+                const vk::DependencyInfo dep{
+                    .memoryBarrierCount = 1, .pMemoryBarriers = &stored,
+                };
+                cmd.pipelineBarrier2(dep);
+            });
+        }
+    };
+    // Streaming can keep the pass open across the normal mid-frame boundary.
+    // Never flush an unstored attachment or pull the first batch forward.
+    static const bool stream119 = EldenCandidate::Standalone("BB_ER_DIRECT118");
+    if (stream119 && feed && self.elden_advance && !original_feed &&
+        BbSettings::Get().elden_ring && !self.elden_refed && !FrameCapture::Active() &&
+        packet.kind == PacketKind::Draw &&
+        static_cast<const GraphicsPipeline*>(packet.pipeline)->IsEldenGbuffer()) {
+        const unsigned next = self.elden_geometry + 1;
+        const bool initial = !self.elden_submitted && (next == 483 || next == 491) &&
+            self.scheduler.versions.count && self.scheduler.versions.entries[0].transfer;
+        const bool final_batch = self.elden_submitted && next == 877 &&
+            (self.elden_first_feed == 483 || self.elden_first_feed == 491);
+        if ((initial || final_batch) && !self.skin_batch && !self.attachment_feedback_loop &&
+            !self.fault_process_pending && !self.runtime.HasImageBarriers() &&
+            !self.draw_pipe->ProducerDraining() && self.scheduler.StoredGeometry() &&
+            self.PendingSubmissions() <= (initial ? 0u : 1u)) {
+            self.elden_geometry = next;
+            self.elden_submitted = true;
+            self.elden_refed = final_batch;
+            if (initial) self.elden_first_feed = next;
+            if (BbStats::Enabled()) {
+                if (initial) {
+                    self.feed_total.fetch_add(1, std::memory_order_relaxed);
+                    self.feed_draws.fetch_add(next, std::memory_order_relaxed);
+                    self.feed_open.fetch_add(1, std::memory_order_relaxed);
+                } else self.feed_second.fetch_add(1, std::memory_order_relaxed);
+            }
+            publish_geometry(true);
+            BbStats::midframe_flushes.fetch_add(1, std::memory_order_relaxed);
+            return;
+        }
+        if (self.elden_submitted && !refeed) ++self.elden_geometry;
+    }
     if (feed && BbSettings::Get().elden_ring && self.elden_submitted &&
         self.elden_advance && refeed && !self.elden_refed) {
         if (packet.kind == PacketKind::Draw &&
@@ -1852,25 +1906,7 @@ void Rasterizer::RunDrawPacket(void* context, const u8* data, u32 size) {
                 if (drain) self.feed_draining.fetch_add(1, std::memory_order_relaxed);
                 if (open) self.feed_open.fetch_add(1, std::memory_order_relaxed);
             }
-            self.scheduler.Flush();
-            if (open) {
-                // Resuming dynamic rendering loads the attachments stored by
-                // the preceding submission, even if their layouts are unchanged.
-                self.scheduler.Record([](vk::CommandBuffer cmd) {
-                    const vk::MemoryBarrier2 stored{
-                        .srcStageMask = vk::PipelineStageFlagBits2::eAllGraphics,
-                        .srcAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite |
-                                         vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
-                        .dstStageMask = vk::PipelineStageFlagBits2::eAllCommands,
-                        .dstAccessMask = vk::AccessFlagBits2::eMemoryRead |
-                                         vk::AccessFlagBits2::eMemoryWrite,
-                    };
-                    const vk::DependencyInfo dep{
-                        .memoryBarrierCount = 1, .pMemoryBarriers = &stored,
-                    };
-                    cmd.pipelineBarrier2(dep);
-                });
-            }
+            publish_geometry(open);
             BbStats::midframe_flushes.fetch_add(1, std::memory_order_relaxed);
         }
     }
@@ -3682,6 +3718,9 @@ void Rasterizer::DispatchRecord(const ComputePipeline* pipeline) {
         (EldenCandidate::Instance239() && !Er210::GeometryReplay()));
     static const bool use_direct=EldenCandidate::Standalone("BB_ER_DIRECT118");
     const bool direct = use_direct && shape45 && !try_version && !Er210::GeometryReplay();
+    // Outside a render pass there is no vertex-read dependency to redirect.
+    // The direct copy executes in place with full barriers on both sides.
+    const bool prefix_copy = direct && !scheduler.IsRendering() && !scheduler.versions.count;
     bool version_shape = false;
     const bool trace_open = profile_shape && scheduler.IsRendering();
     bool compatible_pair = false;
@@ -3723,10 +3762,12 @@ void Rasterizer::DispatchRecord(const ComputePipeline* pipeline) {
                 !cs_program.start_x && !cs_program.start_y && !cs_program.start_z &&
                 !needs_image_barrier && !runtime.HasImageBarriers() && !fault_process_pending && !cs.uses_dma &&
                 !cs.translation_failed && cs.images.empty();
-            version_shape = instance_trace.eligible_shape && EldenInstance::Accept(
+            version_shape = instance_trace.eligible_shape && (prefix_copy
+                ? separate && bound_buffers.size()==1 && bound_buffers.front().is_written
+                : EldenInstance::Accept(
                 shape, true, scheduler.IsRendering(), needs_barrier,
                 bound_buffers.size()==1 && bound_buffers.front().is_written,
-                separate && scheduler.versions.Same(buffer_infos[1],scheduler.CurrentTick()));
+                separate && scheduler.versions.Same(buffer_infos[1],scheduler.CurrentTick())));
         }
         if (profile_shape) {
             shape_stats.source += src_ok;
@@ -3741,7 +3782,7 @@ void Rasterizer::DispatchRecord(const ComputePipeline* pipeline) {
             if (!version_shape || pending.count>=pending.entries.size() ||
                 !scheduler.IsRecordingDeferred() || !TrackEldenInputs() ||
                 !pipeline->HasPushDescriptors() || !bound_images.empty() || trace_cs ||
-                !scheduler.IsRendering() || !cs.samplers.empty() || set_writes.size()!=2 ||
+                (!prefix_copy && !scheduler.IsRendering()) || !cs.samplers.empty() || set_writes.size()!=2 ||
                 FrameCapture::Active() || Trail::Active(scheduler) || g_gpu_checkpoints ||
                 EmulatorSettings.IsPatchShaders() || Shader::Backend::SPIRV::IsForcedShader(cs.pgm_hash) ||
                 (cs.cs_split_safe && PipelineCache::CsSplitRequest(cs.pgm_hash,cs_program)!=1))
@@ -3763,29 +3804,53 @@ void Rasterizer::DispatchRecord(const ComputePipeline* pipeline) {
             const auto code=AmdGpu::GetParams(cs_program).code;
             if (code.size()!=13 || XXH3_64bits(code.data(),code.size_bytes())!=0x1e6ae314b47784b1ULL)
                 return false;
+            if (prefix_copy) return !scheduler.IsRendering() && !pending.count;
             return runtime.CanVersionInput(dst.buffer,dst.offset,dst.size) && scheduler.IsRendering() &&
                    pending.Same(buffer_infos[1],scheduler.CurrentTick());
         };
         const bool allowed=eligible();
+        const bool transfer_ok = direct && allowed && !capture_buffers &&
+            !((buffer_infos[0].offset | buffer_infos[1].offset) & 3);
+        const bool forward = transfer_ok && !prefix_copy &&
+            (!pending.count || (pending.count == 1 && pending.entries[0].transfer));
+        const bool immediate = transfer_ok && prefix_copy;
         if (direct) {
-            // No queuing, vertex remap or delayed restore. Preserve the write at
-            // its original command position and advertise a transfer to the tracker.
-            static thread_local unsigned tested{}, copied{};
+            static thread_local unsigned tested{}, copied{}, forwarded{}, coalesced{};
             static thread_local auto start=std::chrono::steady_clock::now();
-            const bool transfer=allowed && !pending.count && !capture_buffers &&
-                ((buffer_infos[0].offset|buffer_infos[1].offset)&3)==0;
-            copied+=transfer;
+            copied+=immediate;
+            forwarded+=forward;
+            coalesced+=forward && pending.count;
             if ((++tested&127u)==0) {
                 const auto now=std::chrono::steady_clock::now();
                 const auto sec=std::chrono::duration<double>(now-start).count();
                 if (sec>=5.) {
-                    std::printf("ER118 directCopy=ON seconds=%.3f tested=%u copies=%u fallback=%u\n",
-                                sec,tested,copied,tested-copied);
-                    tested=copied=0;
+                    std::printf("ER119 directCopy=ON seconds=%.3f tested=%u immediate=%u forwarded=%u coalesced=%u fallback=%u\n",
+                                sec,tested,copied,forwarded,coalesced,tested-copied-forwarded);
+                    tested=copied=forwarded=coalesced=0;
                     start=now;
                 }
             }
-            if (transfer) {
+        }
+        if (forward) {
+            // Only a full overwrite of the identical destination in this scope
+            // can supersede a pending copy. Previous draws hold immutable offsets.
+            auto& copy = pending.entries[0];
+            pending.elided += pending.count;
+            copy.source = buffer_infos[0];
+            copy.destination = buffer_infos[1];
+            copy.tick = scheduler.CurrentTick();
+            copy.transfer = true;
+            pending.count = 1;
+            ++pending.queued;
+            bound_buffers.clear();
+            num_checkpoint_buffers = 0;
+            needs_barrier = false;
+            DebugState.IncDispatch();
+            scheduler.KickRecording();
+            return;
+        }
+        if (direct) {
+            if (immediate) {
                 const auto dst=bound_buffers.front();
                 const auto src_info=buffer_infos[0], dst_info=buffer_infos[1];
                 runtime.FlushBarriers(true);
@@ -3817,6 +3882,7 @@ void Rasterizer::DispatchRecord(const ComputePipeline* pipeline) {
             }
         } else if (allowed) {
             auto& job=pending.entries[pending.count++];
+            job.transfer=false;
             job.pipeline=pipeline->Handle();
             job.layout=pipeline->GetLayout();
             job.source=buffer_infos[0];

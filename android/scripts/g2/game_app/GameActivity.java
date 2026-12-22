@@ -246,7 +246,9 @@ public class GameActivity extends SDLActivity {
                 Os.setenv("BB_ELDEN_PENDING223","0",true);
                 Os.setenv("BB_ELDEN_GEOMETRY211","0",true);
                 LogExport.note(this, "ER241 empty239=" + !baseGame + " FEX cpuBase=0.2.33 nativeReads=false pending=false inlineSignals=false pipePark=false\n");
-                Os.setenv("BB_ELDEN_VRS","0",true);
+                boolean vrs = getSharedPreferences("launcher",0).getBoolean("er_vrs119",true);
+                Os.setenv("BB_ELDEN_VRS",vrs?"1":"0",true);
+                LogExport.note(this,"ER119 selective VRS 2x1 requested=" + vrs + "\n");
                 Os.setenv("BB_ELDEN_VRS_CUTOUT","0",true);
                 Os.setenv("BB_FRAME_GEN", "off", true);
                 Os.setenv("BB_UPSCALER", "off", true);

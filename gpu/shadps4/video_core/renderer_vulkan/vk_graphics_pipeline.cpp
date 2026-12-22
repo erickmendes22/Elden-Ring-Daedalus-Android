@@ -513,7 +513,7 @@ GraphicsPipeline::GraphicsPipeline(
     uses_elden_vrs = use_vrs;
     const vk::PipelineFragmentShadingRateStateCreateInfoKHR vrs_state = {
         .pNext = &pipeline_rendering_ci,
-        .fragmentSize = {2, 2},
+        .fragmentSize = {2, 1},
         .combinerOps = std::array{vk::FragmentShadingRateCombinerOpKHR::eKeep,
                                   vk::FragmentShadingRateCombinerOpKHR::eKeep},
     };
@@ -583,7 +583,7 @@ GraphicsPipeline::GraphicsPipeline(
             instance.GetLimits().standardSampleLocations &&
             !sdata.multisampling.alphaToCoverageEnable && !color_blending.logicOpEnable) {
             const auto& words = elden_modules[u32(Shader::SwStage::Fragment)].words;
-            if (!instance.IsEldenVrsEnabled() && Shader::EldenCutoutVrsShader(fragment->pgm_hash)) {
+            if (Shader::EldenCutoutVrsShader(fragment->pgm_hash)) {
                 if (elden_modules[u32(Shader::SwStage::Fragment)].pixel_rate_safe) {
                     centered_multisampling.sampleShadingEnable = false;
                     pipeline_info.pMultisampleState = &centered_multisampling;

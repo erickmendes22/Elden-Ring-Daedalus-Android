@@ -352,6 +352,8 @@ void PipelineCache::WarmUp() {
         Shader::NativeCenterEnabled() && instance.GetLimits().standardSampleLocations &&
         !EmulatorSettings.IsPatchShaders())
         cache_suffix += "-native-center1";
+    if (BbSettings::Get().elden_ring && instance.IsEldenVrsEnabled())
+        cache_suffix += "-material2x1-119";
     Storage::DataBase::Instance().Open(cache_suffix);
 
     // Check if cache is compatible
