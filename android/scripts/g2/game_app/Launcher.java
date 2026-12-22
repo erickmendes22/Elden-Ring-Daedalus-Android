@@ -93,6 +93,7 @@ public class Launcher extends Activity {
     private String coverPath;
     private android.graphics.Bitmap landscapeArt;
     private EditText pathEdit, extraEnv;
+    private boolean captureNext;
     private Button accessButton, playButton;
     private Button homeAccessButton;
     private RadioGroup resolution;
@@ -450,13 +451,18 @@ public class Launcher extends Activity {
             games.addView(library);
         }
         playButton = primaryButton(games, "Play", v -> play());
+        CheckBox captureShaders = new CheckBox(this);
+        captureShaders.setText(er("Capture shaders on next play", "Capturar shaders na próxima partida"));
+        captureShaders.setMinHeight(dp(48));
+        games.addView(captureShaders);
+        captureShaders.setOnCheckedChangeListener((v,on)->captureNext=on);
+        button(games, er("Export shaders (.zip)", "Exportar shaders (.zip)"), v -> LogExport.pickShaders(this));
+        note(games,LogExport.shaderStatus(this));
         check(games, er("Turbo mode (GPU)", "Modo Turbo (GPU)"), "er_gpu_turbo", false);
         note(games, er("Requests higher GPU clocks during play. May increase heat and battery use.",
                        "Solicita frequências mais altas da GPU durante o jogo. Pode aumentar o aquecimento e o consumo de bateria."));
-        check(games, er("Batch instance copies (experimental)", "Agrupar cópias de instâncias (experimental)"),
-              "er_instance_batch117", false);
-        note(games, er("Applies on the next launch. The log records how many copies were grouped.",
-                       "Vale na próxima abertura do jogo. O log mostra quantas cópias foram agrupadas."));
+        check(games, er("Direct Vulkan copy instead of compute (experimental)",
+                        "Cópia direta Vulkan no lugar do compute (experimental)"), "er_direct118", false);
         button(games,"Choose game folder",v->{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),PICK_FOLDER);});
         {
             homeAccessButton = button(games, "Allow access to all files", v -> requestStorageAccess());
@@ -1615,6 +1621,8 @@ public class Launcher extends Activity {
         if (pad != null) iniPut("touch_pad", (String) pad.getTag());
         if (report.length() > 0) status(report.toString());
         Intent i = new Intent(this, GameActivity.class);
+        i.putExtra("er_capture118",captureNext);
+        i.putExtra("er_direct118",prefs.getBoolean("er_direct118",false));
         startActivity(i);
         finish();
     }

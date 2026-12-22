@@ -242,6 +242,7 @@ void AndroidMenu(float base_scale, float frame_ms, bool& keep_open) {
                 ImGui::TextUnformatted(stats);
             }
             if(DrawerRow("Resume",Glyph::Play))keep_open=false;
+            if(DrawerRow("Capture shaders",Glyph::Capture) && Vulkan::FrameCapture::Request())keep_open=false;
         } else {
             const float resume_width=std::max(ImGui::CalcTextSize(BbLocale::Text("Resume")).x+24*scale,ImGui::GetContentRegionAvail().x*.34f);
             ImGui::TextColored(spider_man ? ImVec4(.98f,.55f,.53f,1) : ImVec4(.85f,.73f,.48f,1), "%s",
@@ -346,7 +347,6 @@ void AndroidMenu(float base_scale, float frame_ms, bool& keep_open) {
         if(s.elden_ring) {
             Section("Diagnostics");
             if(DrawerRow("Export log",Glyph::Log))runtime_mobile_action(0);
-            if(DrawerRow("Capture GPU frame",Glyph::Capture) && Vulkan::FrameCapture::Request())keep_open=false;
         }
         ImGui::EndChild();ImGui::Separator();
         if(s.elden_ring) {

@@ -232,12 +232,13 @@ public class GameActivity extends SDLActivity {
                 Os.setenv("BB_ELDEN_READY","0",true);
                 Os.setenv("BB_ELDEN_FAULT239",baseGame?"0":"1",true);
                 Os.setenv("BB_ELDEN_INSTANCE239","0",true);
-                boolean batchInstances = getSharedPreferences("launcher", 0)
-                        .getBoolean("er_instance_batch117", false);
-                Os.setenv("BB_ELDEN_BATCH117", batchInstances ? "1" : "0", true);
-                LogExport.note(this, "ER117 instance_batch=" + (batchInstances ? "ON" : "OFF")
-                        + " gpu_ab=" + diagnostics + " cpu_timings="
-                        + getSharedPreferences("launcher", 0).getBoolean("er_timing239", false) + "\n");
+                boolean directCopy = getIntent().getBooleanExtra("er_direct118",false);
+                boolean captureNext = getIntent().getBooleanExtra("er_capture118",false);
+                Os.setenv("BB_ELDEN_BATCH117","0",true);
+                Os.setenv("BB_ER_DIRECT118",directCopy?"1":"0",true);
+                Os.setenv("BB_ER_CAPTURE118",captureNext?"1":"0",true);
+                LogExport.note(this,"ER118 directCopy=" + (directCopy?"ON":"OFF")
+                        + " instanceBatch=OFF captureNext=" + captureNext + "\n");
                 // Ignore retired preferences and any stale per-game environment.
                 Os.setenv("BB_ELDEN_PROFILE221","0",true);
                 Os.setenv("BB_ELDEN_NATIVE_READ223","0",true);
@@ -256,7 +257,7 @@ public class GameActivity extends SDLActivity {
                 Os.unsetenv("BB_AOT");
                 Os.unsetenv("BB_AOT_MISS_LOG");
                 int p = bootArgs.indexOf("--patches"), label = bootArgs.indexOf("--patch-labels");
-                LogExport.note(this, "ER224 profile=0.2.16 entry=libmain.so renderer=libbbgpu.so experimental=" + (batchInstances ? "1" : "0") + " mode=0 instances239=" + batchInstances + "\n");
+                LogExport.note(this, "ER224 profile=0.2.16 entry=libmain.so renderer=libbbgpu.so experimental=" + (directCopy?"1":"0") + " mode=0 instances239=false\n");
                 LogExport.note(this, EldenCpuMonitor.launcherSummary());
                 LogExport.note(this, "Launcher patch arguments: " +
                     (p >= 0 && p+1 < bootArgs.size()

@@ -6,7 +6,7 @@ import java.io.*;
 import java.text.SimpleDateFormat;
 import java.util.*;
 final class LogExport {
- private static final int REQUEST_LOG=5100, REQUEST_CAPTURE=5101;
+ private static final int REQUEST_LOG=5100, REQUEST_CAPTURE=5101, REQUEST_SHADERS=5102;
  static String gameLogName(Activity a){return appName(a).toLowerCase(Locale.ROOT)+".log";}
  private static String appName(Activity a){return "Elden-Ring-Daedalus";}
  private static File logDirectory(Activity activity) {
@@ -59,6 +59,20 @@ final class LogExport {
   }
   pickDocument(a, capture.getName(), REQUEST_CAPTURE);
  }
+ private static boolean pt(){return "pt".equals(AppLanguage.code());}
+ static String shaderStatus(Activity a) {
+  File f=latestCapture(a);
+  int count=ShaderZip.count(f);
+  if(count<=0)return pt()?"Marque a captura, entre no jogo e volte aqui após jogar na área aberta.":
+                           "Enable capture, play in the open world and return here.";
+  return (pt()?"Última captura • ":"Last capture • ")+f.getName()+" • "+count+" shaders";
+ }
+ static void pickShaders(Activity a) {
+  File f=latestCapture(a);
+  if(ShaderZip.count(f)<=0){Toast.makeText(a,shaderStatus(a),Toast.LENGTH_LONG).show();return;}
+  a.getSharedPreferences("launcher",0).edit().putString("export_frame118",f.getName()).apply();
+  pickDocument(a,"Elden-Shaders-"+f.getName().replace(".txt",".zip"),REQUEST_SHADERS);
+ }
  private static File latestCapture(Activity a) {
   File[] captures = new File(logDirectory(a), "captures").listFiles(
       (dir, name) -> name.startsWith("frame_") && name.endsWith(".txt"));
@@ -67,7 +81,7 @@ final class LogExport {
  }
  private static void pickDocument(Activity a, String filename, int request) {
   a.startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
-      .addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain")
+      .addCategory(Intent.CATEGORY_OPENABLE).setType(request==REQUEST_SHADERS?"application/zip":"text/plain")
       .putExtra(Intent.EXTRA_TITLE, filename), request);
  }
  // Read Android's own exit classification only when exporting, with no per-frame work.
@@ -101,13 +115,23 @@ final class LogExport {
   return "";
  }
  static boolean result(Activity a, int request, int result, Intent intent) {
-  if (request != REQUEST_LOG && request != REQUEST_CAPTURE) return false;
+  if (request != REQUEST_LOG && request != REQUEST_CAPTURE && request != REQUEST_SHADERS) return false;
   if (result != Activity.RESULT_OK || intent == null || intent.getData() == null) return true;
   android.net.Uri uri = intent.getData();
   boolean capture = request == REQUEST_CAPTURE;
   new Thread(() -> {
    String message;
    try {
+    if(request==REQUEST_SHADERS) {
+     String name=a.getSharedPreferences("launcher",0).getString("export_frame118","");
+     if(!name.matches("frame_[0-9]+[.]txt"))throw new IOException("Invalid frame");
+     File f=new File(new File(logDirectory(a),"captures"),name);
+     try(OutputStream out=a.getContentResolver().openOutputStream(uri,"wt")){
+      if(out==null)throw new IOException("Cannot open destination");
+      int count=ShaderZip.write(f,out);
+      message=(pt()?"Shaders exportados • ":"Shaders exported • ")+count;
+     }
+    } else {
     File file = capture ? latestCapture(a) : source(a);
     if (file == null) throw new IOException(AppLanguage.text("No GPU capture yet."));
     try (InputStream in = new FileInputStream(file);
@@ -119,8 +143,10 @@ final class LogExport {
 
     }
     message = AppLanguage.text(capture ? "GPU capture exported." : "Log exported successfully.");
+    }
    } catch (Exception e) {
-    message = AppLanguage.text(capture ? "GPU capture export failed" : "Log export failed")
+    message = request==REQUEST_SHADERS ? (pt()?"Falha ao exportar shaders • ":"Shader export failed • ")+e.getMessage()
+        : AppLanguage.text(capture ? "GPU capture export failed" : "Log export failed")
         + ": " + e.getMessage();
    }
    final String text = message;

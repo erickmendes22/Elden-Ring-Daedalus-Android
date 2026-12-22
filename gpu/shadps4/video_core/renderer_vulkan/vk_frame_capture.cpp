@@ -169,6 +169,7 @@ void Write(VAddr presented) {
         missing+=!CaptureSpv::modules.Write(f,item.first);
     std::fprintf(f,"END1 %zu %u\n",used.size(),missing);
     const bool failed=std::ferror(f)!=0;
+    std::printf("ER118 shaders captured=%zu missing=%u\n",used.size()-missing,missing);
     if (std::fclose(f)!=0 || failed) {
         std::remove(temporary.c_str());
         return;

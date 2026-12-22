@@ -21,7 +21,7 @@ VERSION_FILE="$HERE/../../../ELDEN_RING_VERSION"
 VERSION=$(tr -d '[:space:]' < "$VERSION_FILE")
 V1=${VERSION%%.*} V3=${VERSION##*.} V2=${VERSION#*.}
 V2=${V2%.*}
-VERSION_CODE=$((111016 + V1 * 10000 + V2 * 100 + V3))
+VERSION_CODE=$((111017 + V1 * 10000 + V2 * 100 + V3))
 LINK_EXTRA=(--version-name "$VERSION" --version-code "$VERSION_CODE" --replace-version)
 rm -rf "$W"; mkdir -p "$W/classes" "$W/lib/arm64-v8a" "$W/assets"
 cp "$HERE/../../../localization/strings.json" "$W/assets/translations.json"
@@ -36,7 +36,7 @@ if [ -n "$ASSETS_DIR" ]; then cp -r "$ASSETS_DIR"/. "$W/assets/"; fi
 LINK_EXTRA+=(-A "$W/assets")
 cd "$W"
 javac -nowarn -source 11 -target 11 -classpath "$JAR" -d classes \
-    $(find "$SDLJAVA" -name '*.java')  "$HERE"/{AppLanguage,EldenDriver,EldenFiles,EldenGrass,EldenPackage,ExpeditionIcon,GameActivity,GameLanguage,Launcher,LogExport,PatchRecipe,PkgInstaller,UpscalePreset}.java
+    $(find "$SDLJAVA" -name '*.java')  "$HERE"/{AppLanguage,EldenDriver,EldenFiles,EldenGrass,EldenPackage,ExpeditionIcon,GameActivity,GameLanguage,Launcher,LogExport,ShaderZip,PatchRecipe,PkgInstaller,UpscalePreset}.java
 "$BT/d8" --release --min-api 33 --lib "$JAR" --output . $(find classes -name '*.class')
 "$BT/aapt2" link -o base.apk -I "$JAR" --manifest "$MANIFEST" \
     --min-sdk-version 33 --target-sdk-version 35 "${LINK_EXTRA[@]}" "$W/resources.zip"

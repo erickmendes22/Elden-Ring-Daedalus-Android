@@ -3431,6 +3431,16 @@ void Rasterizer::DispatchRecord(const ComputePipeline* pipeline) {
     const bool d322 = cs.pgm_hash == 0xd32275e0ULL && BbSettings::Get().elden_ring;
     const bool shape45 = d322 && cs_program.dim_x == 45 && cs_program.dim_y == 1 &&
                          cs_program.dim_z == 1;
+    // One capture per requested launch, once the outdoor instance stream is live.
+    static const bool auto_capture=EldenCandidate::Standalone("BB_ER_CAPTURE118");
+    if (auto_capture && shape45) {
+        static std::atomic<bool> taken{};
+        static thread_local unsigned warmup{};
+        if (!taken.load(std::memory_order_relaxed) && ++warmup>=1024 &&
+            !taken.exchange(true,std::memory_order_relaxed)) {
+            if (FrameCapture::Request()) std::printf("ER118 shader capture requested during gameplay\n");
+        }
+    }
     static const bool trace_delivery=EldenCandidate::Standalone("BB_ELDEN_EMPTY239");
     if (d322 && !shape45 && EldenReady::Select() != EldenReady::Off) ready_batch.started = true;
     if (d322 && !shape45 && (BbStats::Enabled() || trace_delivery)) scheduler.TraceProducer();
@@ -3670,6 +3680,8 @@ void Rasterizer::DispatchRecord(const ComputePipeline* pipeline) {
     const bool profile_shape = d322 && BbStats::Enabled();
     const bool try_version = shape45 && (EldenCandidate::Graphics() ||
         (EldenCandidate::Instance239() && !Er210::GeometryReplay()));
+    static const bool use_direct=EldenCandidate::Standalone("BB_ER_DIRECT118");
+    const bool direct = use_direct && shape45 && !try_version && !Er210::GeometryReplay();
     bool version_shape = false;
     const bool trace_open = profile_shape && scheduler.IsRendering();
     bool compatible_pair = false;
@@ -3683,7 +3695,7 @@ void Rasterizer::DispatchRecord(const ComputePipeline* pipeline) {
         compatible_pair = src_ok && dst_ok && src_buf.base_address && dst_buf.base_address &&
             (src_buf.base_address + 11520 <= dst_buf.base_address ||
              dst_buf.base_address + 11520 <= src_buf.base_address);
-        if ((try_version || (profile_shape && EldenCandidate::Enabled())) && compatible_pair) {
+        if ((try_version || direct || (profile_shape && EldenCandidate::Enabled())) && compatible_pair) {
             const auto ud = cs.UserData();
             const auto linear = [](u32 word) {
                 const auto fmt = word & 0xc087f007u;
@@ -3722,9 +3734,9 @@ void Rasterizer::DispatchRecord(const ComputePipeline* pipeline) {
             shape_stats.both += compatible_pair;
         }
     }
-    if (try_version) {
+    if (try_version || direct) {
         auto& pending = scheduler.versions;
-        ++pending.tested;
+        if (try_version) ++pending.tested;
         const auto eligible = [&] {
             if (!version_shape || pending.count>=pending.entries.size() ||
                 !scheduler.IsRecordingDeferred() || !TrackEldenInputs() ||
@@ -3754,7 +3766,56 @@ void Rasterizer::DispatchRecord(const ComputePipeline* pipeline) {
             return runtime.CanVersionInput(dst.buffer,dst.offset,dst.size) && scheduler.IsRendering() &&
                    pending.Same(buffer_infos[1],scheduler.CurrentTick());
         };
-        if (eligible()) {
+        const bool allowed=eligible();
+        if (direct) {
+            // No queuing, vertex remap or delayed restore. Preserve the write at
+            // its original command position and advertise a transfer to the tracker.
+            static thread_local unsigned tested{}, copied{};
+            static thread_local auto start=std::chrono::steady_clock::now();
+            const bool transfer=allowed && !pending.count && !capture_buffers &&
+                ((buffer_infos[0].offset|buffer_infos[1].offset)&3)==0;
+            copied+=transfer;
+            if ((++tested&127u)==0) {
+                const auto now=std::chrono::steady_clock::now();
+                const auto sec=std::chrono::duration<double>(now-start).count();
+                if (sec>=5.) {
+                    std::printf("ER118 directCopy=ON seconds=%.3f tested=%u copies=%u fallback=%u\n",
+                                sec,tested,copied,tested-copied);
+                    tested=copied=0;
+                    start=now;
+                }
+            }
+            if (transfer) {
+                const auto dst=bound_buffers.front();
+                const auto src_info=buffer_infos[0], dst_info=buffer_infos[1];
+                runtime.FlushBarriers(true);
+                scheduler.EndRendering();
+                mark();
+                scheduler.Record([src_info,dst_info](vk::CommandBuffer cmd) {
+                    using S=vk::PipelineStageFlagBits2;
+                    using A=vk::AccessFlagBits2;
+                    const vk::MemoryBarrier2 before{
+                        .srcStageMask=S::eAllCommands,.srcAccessMask=A::eMemoryWrite,
+                        .dstStageMask=S::eCopy,.dstAccessMask=A::eTransferRead|A::eTransferWrite};
+                    cmd.pipelineBarrier2(vk::DependencyInfo{.memoryBarrierCount=1,.pMemoryBarriers=&before});
+                    const vk::BufferCopy region{.srcOffset=src_info.offset,.dstOffset=dst_info.offset,
+                                                .size=src_info.range};
+                    cmd.copyBuffer(src_info.buffer,dst_info.buffer,1,&region);
+                    const vk::MemoryBarrier2 after{
+                        .srcStageMask=S::eCopy,.srcAccessMask=A::eTransferWrite,
+                        .dstStageMask=S::eAllCommands,.dstAccessMask=A::eMemoryRead|A::eMemoryWrite};
+                    cmd.pipelineBarrier2(vk::DependencyInfo{.memoryBarrierCount=1,.pMemoryBarriers=&after});
+                });
+                runtime.AccessBuffer(dst.buffer,dst.offset,dst.size,vk::PipelineStageFlagBits2::eCopy,
+                                     vk::AccessFlagBits2::eTransferWrite);
+                bound_buffers.clear();
+                ResetBindings(true);
+                DebugState.IncDispatch();
+                scheduler.KickRecording();
+                SyncCheckpoint(scheduler);
+                return;
+            }
+        } else if (allowed) {
             auto& job=pending.entries[pending.count++];
             job.pipeline=pipeline->Handle();
             job.layout=pipeline->GetLayout();
@@ -7433,8 +7494,7 @@ void Rasterizer::ObserveInstanceDraw(const GraphicsPipeline* pipeline, const Ren
 void Rasterizer::BeginGuestRendering(const GraphicsPipeline* pipeline, RenderState& state) {
     PrepareEldenRendering(pipeline, state);
     MarkPass(pipeline, state);
-    if (BbStats::Enabled() && !EldenCandidate::Batch117() &&
-        (EldenCandidate::Mode() || EldenCandidate::Instance239()) &&
+    if (BbStats::Enabled() && (EldenCandidate::Mode() || EldenCandidate::Instance239()) &&
         BbSettings::Get().elden_ring) ObserveInstanceDraw(pipeline,state);
     else instance_trace = {};
     static const bool enabled = [] {
