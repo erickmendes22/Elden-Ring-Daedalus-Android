@@ -798,6 +798,9 @@ public:
     struct VersionStream {
         std::array<InputVersion, 32> entries{};
         unsigned count{};
+        u64 transfers{}, singles{};
+        unsigned polls{};
+        std::chrono::steady_clock::time_point report_start{};
         u64 tested{}, queued{}, reads{}, boundaries{}, repeated{}, misses{}, elided{};
         bool Hits(vk::Buffer buffer, u64 offset, u64 bytes) const {
             if (!count) return false;

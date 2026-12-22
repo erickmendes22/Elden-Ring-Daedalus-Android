@@ -7433,7 +7433,8 @@ void Rasterizer::ObserveInstanceDraw(const GraphicsPipeline* pipeline, const Ren
 void Rasterizer::BeginGuestRendering(const GraphicsPipeline* pipeline, RenderState& state) {
     PrepareEldenRendering(pipeline, state);
     MarkPass(pipeline, state);
-    if (BbStats::Enabled() && (EldenCandidate::Mode() || EldenCandidate::Instance239()) &&
+    if (BbStats::Enabled() && !EldenCandidate::Batch117() &&
+        (EldenCandidate::Mode() || EldenCandidate::Instance239()) &&
         BbSettings::Get().elden_ring) ObserveInstanceDraw(pipeline,state);
     else instance_trace = {};
     static const bool enabled = [] {

@@ -453,6 +453,10 @@ public class Launcher extends Activity {
         check(games, er("Turbo mode (GPU)", "Modo Turbo (GPU)"), "er_gpu_turbo", false);
         note(games, er("Requests higher GPU clocks during play. May increase heat and battery use.",
                        "Solicita frequências mais altas da GPU durante o jogo. Pode aumentar o aquecimento e o consumo de bateria."));
+        check(games, er("Batch instance copies (experimental)", "Agrupar cópias de instâncias (experimental)"),
+              "er_instance_batch117", false);
+        note(games, er("Applies on the next launch. The log records how many copies were grouped.",
+                       "Vale na próxima abertura do jogo. O log mostra quantas cópias foram agrupadas."));
         button(games,"Choose game folder",v->{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),PICK_FOLDER);});
         {
             homeAccessButton = button(games, "Allow access to all files", v -> requestStorageAccess());

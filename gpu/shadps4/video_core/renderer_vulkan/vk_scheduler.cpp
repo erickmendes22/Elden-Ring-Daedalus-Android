@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "elden_pair.h"
+#include "elden_instance_restore.h"
 #include "video_core/renderer_vulkan/elden_gpu_trail.h"
 #include <thread>
 #include <chrono>
@@ -411,7 +412,25 @@ void Scheduler::EndRendering(BbStats::RenderBreak reason) {
         stream.repeated += n - 1;
         const unsigned first=Er239::FirstRestore(stream.entries,n,EldenCandidate::Instance239());
         stream.elided+=first;
-        for (unsigned i=first; i<n; ++i) {
+        stream.singles += n == 1;
+        if (ErRestore::TransferLast(stream.entries,n,first,EldenCandidate::Batch117())) {
+            ++stream.transfers;
+            const auto& job=stream.entries[first];
+            Record([src=job.source,dst=job.destination](vk::CommandBuffer cmd) {
+                using S=vk::PipelineStageFlagBits2;
+                using A=vk::AccessFlagBits2;
+                const vk::MemoryBarrier2 before{
+                    .srcStageMask=S::eAllCommands,.srcAccessMask=A::eMemoryWrite,
+                    .dstStageMask=S::eCopy,.dstAccessMask=A::eTransferRead|A::eTransferWrite};
+                cmd.pipelineBarrier2(vk::DependencyInfo{.memoryBarrierCount=1,.pMemoryBarriers=&before});
+                const vk::BufferCopy region{.srcOffset=src.offset,.dstOffset=dst.offset,.size=src.range};
+                cmd.copyBuffer(src.buffer,dst.buffer,1,&region);
+                const vk::MemoryBarrier2 after{
+                    .srcStageMask=S::eCopy,.srcAccessMask=A::eTransferWrite,
+                    .dstStageMask=S::eAllCommands,.dstAccessMask=A::eMemoryRead|A::eMemoryWrite};
+                cmd.pipelineBarrier2(vk::DependencyInfo{.memoryBarrierCount=1,.pMemoryBarriers=&after});
+            });
+        } else for (unsigned i=first; i<n; ++i) {
             const auto& job=stream.entries[i];
             Record([job, last=i+1==n](vk::CommandBuffer cmd) {
                 using S=vk::PipelineStageFlagBits2;
@@ -440,6 +459,26 @@ void Scheduler::EndRendering(BbStats::RenderBreak reason) {
                     cmd.pipelineBarrier2(vk::DependencyInfo{.memoryBarrierCount=1,.pMemoryBarriers=&after});
                 }
             });
+        }
+    }
+    // Same producer as DispatchRecord. Count recorded work even without the
+    // detailed profiler. Do not touch pending versions when closing a window.
+    if (EldenCandidate::Batch117() && stream.tested && (++stream.polls & 255u)==1) {
+        using Clock = std::chrono::steady_clock;
+        const auto now = Clock::now();
+        if (stream.report_start == Clock::time_point{}) stream.report_start = now;
+        const double elapsed = std::chrono::duration<double>(now-stream.report_start).count();
+        if (elapsed >= 5.0) {
+            std::printf("ER117 instance_batch=ON seconds=%.3f tested=%llu queued=%llu "
+                        "groups=%llu singles=%llu transfers=%llu elided=%llu "
+                        "readRanges=%llu rejectedRanges=%llu\n",elapsed,
+                        (unsigned long long)stream.tested,(unsigned long long)stream.queued,
+                        (unsigned long long)stream.boundaries,(unsigned long long)stream.singles,
+                        (unsigned long long)stream.transfers,(unsigned long long)stream.elided,
+                        (unsigned long long)stream.reads,(unsigned long long)stream.misses);
+            stream.tested=stream.queued=stream.reads=stream.misses=0;
+            stream.boundaries=stream.repeated=stream.elided=stream.transfers=stream.singles=0;
+            stream.report_start=now;
         }
     }
     if (Trail::Active(*this)) Trail::Boundary(*this);
