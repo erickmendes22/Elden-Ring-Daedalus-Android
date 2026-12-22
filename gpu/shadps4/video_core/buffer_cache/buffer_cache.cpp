@@ -1,4 +1,5 @@
 #include "video_core/renderer_vulkan/elden_dynamic_slice.h"
+#include "video_core/buffer_cache/elden_dma148.h"
 // SPDX-FileCopyrightText: Copyright 2024 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
@@ -157,13 +158,18 @@ BufferCache::BufferCache(const Vulkan::Instance& instance_, Vulkan::Scheduler& s
                        reqs.memoryTypeBits)
             .value();
 
-    const u64 bda_pagetable_size =
-        (blocks_per_arena_page * num_arena_pages) * sizeof(vk::DeviceAddress);
-    fault_manager = std::make_unique<FaultManager>(instance, scheduler, *this, block_shift,
-                                                   blocks_per_arena_page * num_arena_pages);
-    bda_pagetable_buffer = std::make_unique<Buffer>(
-        instance, 0, bda_pagetable_size, MemoryType::DeviceLocal, "BDA Page Table Buffer");
-    runtime.FillBuffer(bda_pagetable_buffer.get(), 0u, bda_pagetable_size, 0u);
+    const char* lazy = std::getenv("BB_ER_LAZY_DMA148");
+    const char* strict = std::getenv("BB_ER_NO_DMA148");
+    strict_no_dma = dense_arenas && strict && strict[0] == '1' && strict[1] == 0;
+    // Elden defaults to on-demand allocation; explicit 0 restores the old eager path.
+    lazy_dma = dense_arenas && (strict_no_dma || !lazy || (lazy[0] == '1' && lazy[1] == 0));
+    if (!lazy_dma) {
+        InitializeDmaResources();
+    } else {
+        std::printf("ER148 shader DMA inactive; deferred table=%llu bytes, fault bitmap=%llu bytes\n",
+                    static_cast<unsigned long long>(blocks_per_arena_page * num_arena_pages * 8),
+                    static_cast<unsigned long long>(blocks_per_arena_page * num_arena_pages / 8));
+    }
     static BufferCache* crash_report_cache;
     crash_report_cache = this;
     Vulkan::g_gpu_crash_context = [] { crash_report_cache->DumpArenas(); };
@@ -1298,11 +1304,90 @@ bool BufferCache::IsRegionGpuModified(VAddr addr, size_t size) {
     return memory_tracker->IsRegionGpuModified(addr, size);
 }
 
+void BufferCache::InitializeDmaResources() {
+    if (bda_pagetable_buffer) return;
+    if (strict_no_dma) {
+        // Never fabricate constant data or null descriptors to make a run succeed.
+        std::printf("ER148 DMA DISABLED: shader requires direct memory; diagnostic run stopped\n");
+        std::fflush(stdout);
+        ASSERT_MSG(false, "Shader DMA required in explicit no-DMA diagnostic mode");
+        std::abort();
+    }
+    const u64 blocks = blocks_per_arena_page * num_arena_pages;
+    const u64 bytes = blocks * sizeof(vk::DeviceAddress);
+    fault_manager = std::make_unique<FaultManager>(instance, scheduler, *this, block_shift, blocks);
+    bda_pagetable_buffer = std::make_unique<Buffer>(
+        instance, 0, bytes, MemoryType::DeviceLocal, "BDA Page Table Buffer");
+    runtime.FillBuffer(bda_pagetable_buffer.get(), 0u, bytes, 0u);
+    if (dense_arenas) ++dma_activated;
+    if (!lazy_dma) return;
+    // First actual DMA descriptor: restore all mappings from live arenas before
+    // shader execution. Do not reuse addresses from retired allocations.
+    struct Mapping { const Buffer* arena; u64 start, end; };
+    std::vector<Mapping> mappings;
+    u64 count = 0;
+    const bool complete = EldenDma148::Rebuild(resident_ranges, block_shift,
+        [&](u64 block) { return address_space[block >> blocks_per_arena_page_shift]; },
+        [&](const Buffer* arena, u64 start, u64 end) {
+            mappings.push_back({arena, start, end});
+            count += end - start;
+        });
+    ASSERT_MSG(complete, "Missing resident arena during deferred DMA activation");
+    // Reconstruct with a single copy command, rather than one per resident interval.
+    if (count) {
+        constexpr u64 stride = sizeof(vk::DeviceAddress);
+        const auto staging = staging_pool.Request(count * stride, MemoryType::HostUncached);
+        auto* dst = reinterpret_cast<vk::DeviceAddress*>(staging.mapped);
+        u64 offset = staging.offset;
+        std::vector<vk::BufferCopy> updates;
+        updates.reserve(mappings.size());
+        for (const auto& [arena, start, end] : mappings) {
+            const u64 size = (end - start) * stride;
+            updates.emplace_back(offset, start * stride, size);
+            offset += size;
+            for (u64 block = start; block < end; ++block)
+                *dst++ = arena->BufferDeviceAddress() + arena->Offset(block << block_shift);
+        }
+        staging.Flush();
+        runtime.CopyBuffer(staging.buffer, bda_pagetable_buffer.get(), updates);
+        ++dma_publish;
+        dma_publish_bytes += count * stride;
+    }
+    std::printf("ER148 shader DMA required: activated table and restored resident mappings\n");
+}
+
+void BufferCache::ReportDmaStats(double seconds) {
+    if (!dense_arenas) return;
+    std::printf("ER148 DMA seconds=%.3f lazy=%d activations=%llu shaderBindings=%llu faultScans=%llu publishes=%llu bytes=%llu skippedPublishes=%llu skippedBytes=%llu\n",
+        seconds, int(lazy_dma),
+        static_cast<unsigned long long>(dma_activated.exchange(0)),
+        static_cast<unsigned long long>(dma_draws.exchange(0)),
+        static_cast<unsigned long long>(dma_fault_scans.exchange(0)),
+        static_cast<unsigned long long>(dma_publish.exchange(0)),
+        static_cast<unsigned long long>(dma_publish_bytes.exchange(0)),
+        static_cast<unsigned long long>(dma_skipped.exchange(0)),
+        static_cast<unsigned long long>(dma_skipped_bytes.exchange(0)));
+    std::array<u64, 4> counts{}, bytes{};
+    for (unsigned i = 0; i < counts.size(); ++i) {
+        counts[i] = guest_transfers[i].exchange(0, std::memory_order_relaxed);
+        bytes[i] = guest_transfer_bytes[i].exchange(0, std::memory_order_relaxed);
+    }
+    std::printf("ER148 guest transfer cpuCopy=%llu/%llu cpuFill=%llu/%llu gpuCopy=%llu/%llu gpuFill=%llu/%llu (operations/bytes)\n",
+                (unsigned long long)counts[0], (unsigned long long)bytes[0],
+                (unsigned long long)counts[1], (unsigned long long)bytes[1],
+                (unsigned long long)counts[2], (unsigned long long)bytes[2],
+                (unsigned long long)counts[3], (unsigned long long)bytes[3]);
+}
+
 void BufferCache::ProcessFaultBuffer() {
+    if (dense_arenas) ++dma_fault_scans;
+    ASSERT_MSG(fault_manager, "DMA fault scan without initialized resources");
     fault_manager->ProcessFaultBuffer();
 }
 
 void BufferCache::SynchronizeDmaBuffers() {
+    InitializeDmaResources();
+    if (dense_arenas) ++dma_draws;
     for (const auto& range : resident_ranges) {
         const u64 page = range.start >> (arena_page_bits - block_shift);
         const VAddr device_addr = range.start << block_shift;
@@ -1316,6 +1401,14 @@ void BufferCache::PublishDense(const Buffer* arena, const IntervalList<>& ranges
     for (const auto& r : ranges) count += r.end - r.start;
     if (!count) return;
     constexpr u64 stride = sizeof(vk::DeviceAddress);
+    if (!bda_pagetable_buffer) {
+        ASSERT_MSG(lazy_dma, "Missing eager BDA table");
+        ++dma_skipped;
+        dma_skipped_bytes += count * stride;
+        return;
+    }
+    ++dma_publish;
+    dma_publish_bytes += count * stride;
     const auto staging = staging_pool.Request(count * stride, MemoryType::HostUncached);
     auto* dst = reinterpret_cast<vk::DeviceAddress*>(staging.mapped);
     u64 offset = staging.offset;
@@ -1839,7 +1932,7 @@ void BufferCache::DumpArenas() const {
         static_cast<unsigned long long>(dense_bytes >> 20),
         static_cast<unsigned long long>(dense_merges));
     std::printf("GPU crash: BDA page table at GPU 0x%llx, %zu arenas, block %u bytes\n",
-                static_cast<unsigned long long>(bda_pagetable_buffer->BufferDeviceAddress()),
+                static_cast<unsigned long long>(bda_pagetable_buffer ? bda_pagetable_buffer->BufferDeviceAddress() : 0),
                 arenas.size(), 1u << block_shift);
     for (const auto& arena : arenas) {
         const u64 gpu = arena.BufferDeviceAddress();

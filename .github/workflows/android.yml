@@ -153,6 +153,10 @@ jobs:
           g++ -std=c++20 -O2 -Wall -Wextra -Werror -Igpu/shadps4 tests/test_elden_perf.cpp -o "$RUNNER_TEMP/elden-perf-test"
           "$RUNNER_TEMP/elden-perf-test"
           python3 tests/test_elden_log_comparison.py
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -fsanitize=undefined -Igpu/shadps4 tests/test_elden_dma148.cpp -o "$RUNNER_TEMP/elden-dma148-test"
+          "$RUNNER_TEMP/elden-dma148-test"
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -fsanitize=undefined -Igpu/shadps4/video_core/renderer_vulkan tests/test_elden_rescue143.cpp -o "$RUNNER_TEMP/elden-rescue143-test"
+          "$RUNNER_TEMP/elden-rescue143-test"
           g++ -std=c++20 -O2 -Wall -Wextra -Werror -Igpu/shadps4 tests/test_elden_sparse.cpp -o "$RUNNER_TEMP/elden-sparse-test"
           "$RUNNER_TEMP/elden-sparse-test"
           g++ -std=c++20 -O2 -Wall -Wextra -Werror -Igpu/shadps4 tests/test_elden_submit.cpp -o "$RUNNER_TEMP/elden-submit-test"

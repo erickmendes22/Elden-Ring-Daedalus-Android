@@ -6,6 +6,8 @@
 #include "bbport_copy.h"
 #include "video_core/buffer_cache/elden_dense_residency.h"
 
+#include <array>
+#include <atomic>
 #include <deque>
 #include <memory>
 #include <mutex>
@@ -74,12 +76,14 @@ public:
     }
 
     /// Retrieves the device local DBA page table buffer.
-    [[nodiscard]] Buffer* GetBdaPageTableBuffer() noexcept {
+    [[nodiscard]] Buffer* GetBdaPageTableBuffer() {
+        InitializeDmaResources();
         return bda_pagetable_buffer.get();
     }
 
     /// Retrieves the fault buffer.
-    [[nodiscard]] Buffer* GetFaultBuffer() noexcept {
+    [[nodiscard]] Buffer* GetFaultBuffer() {
+        InitializeDmaResources();
         return fault_manager->GetFaultBuffer();
     }
 
@@ -144,6 +148,13 @@ public:
 
     /// Processes the fault buffer.
     void ProcessFaultBuffer();
+    void ReportDmaStats(double seconds);
+    void NoteGuestTransfer(bool gpu, bool fill, u64 bytes) {
+        if (!dense_arenas) return;
+        const unsigned index = unsigned(gpu) * 2 + unsigned(fill);
+        guest_transfers[index].fetch_add(1, std::memory_order_relaxed);
+        guest_transfer_bytes[index].fetch_add(bytes, std::memory_order_relaxed);
+    }
 
     /// Synchronizes all buffers needed for DMA.
     void SynchronizeDmaBuffers();
@@ -231,6 +242,11 @@ private:
     std::unique_ptr<SideQueue> side_queue;
     bool DownloadOnSideQueue(VAddr page, u64 length);
 
+    void InitializeDmaResources();
+    bool lazy_dma{}, strict_no_dma{};
+    std::atomic<u64> dma_draws{}, dma_fault_scans{}, dma_publish{}, dma_skipped{};
+    std::atomic<u64> dma_publish_bytes{}, dma_skipped_bytes{}, dma_activated{};
+    std::array<std::atomic<u64>, 4> guest_transfers{}, guest_transfer_bytes{};
     std::unique_ptr<FaultManager> fault_manager;
     std::unique_ptr<Buffer> bda_pagetable_buffer;
 

@@ -381,6 +381,7 @@ public:
     /// g2-arm64: submissions handed to the scheduler that the GPU has not finished (the
     /// adaptive mid-frame flush reads it on the command processor thread).
     u64 PendingSubmissions();
+    void TryPacedFeed143(bool geometry, bool task);
 
 private:
     Runtime& runtime;
@@ -588,6 +589,8 @@ private:
     }();
     bool paced_mid_submit{};
     std::atomic<unsigned> paced_checks{}, paced_busy{}, paced_blocked{}, paced_sent{}, paced_open{}, paced_primary{};
+    std::array<std::atomic<unsigned>,6> paced_pending_bins{}, paced_sent_bins{};
+    std::atomic<unsigned> paced_task_checks{}, paced_task_sent{}, paced_rescued{}, paced_rescue_packets{}, paced_rescue_geometry{};
     std::atomic<unsigned> prefix_checks{}, prefix_sent{}, dual_checks{}, dual_sent{};
     std::atomic<unsigned> tail_checks{}, tail_sent{}, tail_left{}, tail_busy{}, tail_open_checks{}, tail_open_sent{};
     u32 elden_first_feed = 0, elden_second_probe = 384;

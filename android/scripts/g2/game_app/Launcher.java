@@ -464,14 +464,15 @@ public class Launcher extends Activity {
         check(games, er("Selective VRS 2×1", "VRS seletivo 2×1"), "er_vrs119", true);
         check(games, er("Direct Vulkan copy instead of compute (experimental)",
                         "Cópia direta Vulkan no lugar do compute (experimental)"), "er_direct118", true);
-        check(games, er("Adaptive closed-pass GPU feed (experimental)", "Envio adaptativo entre passes (experimental)"), "er_tail124", false);
-        check(games, er("Adaptive open-pass GPU feed (experimental)", "Envio adaptativo com divisão de passe (experimental)"), "er_open124", false);
-        check(games, er("Asynchronous GPU prefix (experimental)", "Envio assíncrono antes da geometria (experimental)"), "er_prefix129", false);
-        check(games, er("Two closed-pass feeds (experimental)", "Dois envios entre passes (experimental)"), "er_dual130", false);
         check(games, er("Paced GPU queue (experimental)", "Alimentação antecipada da GPU (experimental)"), "er_paced134", true);
-        check(games, er("One stored pass split (experimental)", "Uma divisão de passe armazenável (experimental)"), "er_split134", false);
-        check(games, er("Submission-scoped copy wait (experimental)", "Espera de cópia por envio (experimental)"), "er_scoped134", false);
+        check(games, er("Bounded GPU queue look-ahead", "Antecipação limitada com fila ocupada"), "er_rescue140", true);
         check(games, er("Compact exact texture cache (experimental)", "Cache exato de texturas compacto (experimental)"), "er_memo135", true);
+        check(games, er("Enable direct shader DMA", "Ativar acesso DMA pelos shaders"), "er_shader_dma148", false);
+        note(games, er("Off retains the original shader compiler setting. With DMA enabled and no preallocation, the log reports actual DMA activation.",
+                       "Desmarcado mantém a configuração original. Com DMA ligado e sem reserva antecipada, o log indica se algum shader exigiu DMA."));
+        check(games, er("Preallocate shader DMA resources", "Reservar recursos DMA antecipadamente"), "er_eager_dma148", false);
+        note(games, er("Off: allocate DMA only if actually needed; log any activation.",
+                       "Desmarcado: aloca DMA apenas se realmente necessário; registra qualquer ativação no log."));
         button(games,"Choose game folder",v->{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),PICK_FOLDER);});
         {
             homeAccessButton = button(games, "Allow access to all files", v -> requestStorageAccess());
@@ -1632,13 +1633,10 @@ public class Launcher extends Activity {
         Intent i = new Intent(this, GameActivity.class);
         i.putExtra("er_capture118",captureNext);
         i.putExtra("er_direct118",prefs.getBoolean("er_direct118",true));
-        i.putExtra("er_tail124",prefs.getBoolean("er_tail124",false));
-        i.putExtra("er_open124",prefs.getBoolean("er_open124",false));
-        i.putExtra("er_prefix129",prefs.getBoolean("er_prefix129",false));
-        i.putExtra("er_dual130",prefs.getBoolean("er_dual130",false));
         i.putExtra("er_paced134",prefs.getBoolean("er_paced134",true));
-        i.putExtra("er_split134",prefs.getBoolean("er_split134",false));
-        i.putExtra("er_scoped134",prefs.getBoolean("er_scoped134",false));
+        i.putExtra("er_rescue140",prefs.getBoolean("er_rescue140",true));
+        i.putExtra("er_shader_dma148",prefs.getBoolean("er_shader_dma148",false));
+        i.putExtra("er_eager_dma148",prefs.getBoolean("er_eager_dma148",false));
         i.putExtra("er_memo135",prefs.getBoolean("er_memo135",true));
         startActivity(i);
         finish();

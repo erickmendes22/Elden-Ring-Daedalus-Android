@@ -354,6 +354,10 @@ void PipelineCache::WarmUp() {
         cache_suffix += "-native-center1";
     if (BbSettings::Get().elden_ring && instance.IsEldenVrsEnabled())
         cache_suffix += "-material2x1-119";
+    // Direct-memory shaders have different resource layouts and SPIR-V.
+    // Preserve the legacy warm cache and isolate both real/strict DMA discovery.
+    if (BbSettings::Get().elden_ring && EmulatorSettings.IsDirectMemoryAccessEnabled())
+        cache_suffix += "-shader-dma148";
     Storage::DataBase::Instance().Open(cache_suffix);
 
     // Check if cache is compatible

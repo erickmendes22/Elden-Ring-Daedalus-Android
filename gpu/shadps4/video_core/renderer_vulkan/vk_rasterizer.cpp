@@ -795,6 +795,57 @@ bool Rasterizer::DrawPipeWanted() {
 #endif
 }
 
+
+void Rasterizer::TryPacedFeed143(bool geometry, bool task) {
+    // Probe only after the task completed; no draw or ring allocation is counted.
+    static const bool enabled = EldenCandidate::Standalone("BB_ER_PACED134") &&
+        EldenCandidate::Standalone("BB_ER_DIRECT118") &&
+        !EldenCandidate::Standalone("BB_ELDEN_EMPTY239");
+    if (!task || geometry || !enabled || !elden_advance ||
+        (elden_submitted && !paced134.sent) || !BbSettings::Get().elden_ring ||
+        FrameCapture::Active() || skin_batch || attachment_feedback_loop ||
+        fault_process_pending || runtime.HasImageBarriers() ||
+        scheduler.IsRendering() || scheduler.versions.count) return;
+    static const bool feed = [] {
+        const auto* early = std::getenv("BB_ELDEN_EARLY_SUBMIT");
+        const auto* forced = std::getenv("BB_MIDFRAME_FLUSH");
+        return (!early || *early != '0') && (!forced || !std::atoi(forced));
+    }();
+    if (!feed) return;
+    const bool draining = draw_pipe->ProducerDraining();
+    const auto left = draining ? draw_pipe->SubmissionTail() : 0;
+    if (!paced134.ProbeTask(draining, left)) return;
+    ++paced_task_checks;
+    ++paced_checks;
+    const unsigned pending = static_cast<unsigned>(std::min<u64>(PendingSubmissions(), 5));
+    ++paced_pending_bins[pending];
+    paced134.extra_pending_limit = 4;
+    paced134.extra_limit = 3;
+    paced134.extra_gap = 96;
+    paced134.extra_min_packets = 256;
+    if (!paced134.Accept(pending)) { ++paced_busy; return; }
+    paced_mid_submit = true;
+    const bool accepted = scheduler.TrySubmitReady();
+    paced_mid_submit = false;
+    if (!accepted) { ++paced_blocked; return; }
+    ++paced_sent_bins[pending];
+    if (pending > 1) {
+        ++paced_rescued;
+        paced_rescue_packets.fetch_add(paced134.packets, std::memory_order_relaxed);
+        paced_rescue_geometry.fetch_add(paced134.geometry, std::memory_order_relaxed);
+    }
+    paced134.Sent(false, pending);
+    elden_submitted = elden_refed = true;
+    ++paced_task_sent;
+    ++paced_sent;
+    if (BbStats::Enabled()) {
+        ++feed_total;
+        feed_draws.fetch_add(paced134.geometry, std::memory_order_relaxed);
+        if (draining) ++feed_draining;
+    }
+    ++BbStats::midframe_flushes;
+}
+
 u64 Rasterizer::PendingSubmissions() {
     Semaphore* semaphore = scheduler.GetWorkSemaphore();
     semaphore->Refresh();
@@ -1583,7 +1634,13 @@ void Rasterizer::RunDrawPacket(void* context, const u8* data, u32 size) {
         if (self.skin_batch && !task.passes_skin_batch) {
             self.FlushSkinBatch(0, reinterpret_cast<u64>(task.task)); // g2-arm64: batch first
         }
+        static const bool task_feed143 = EldenCandidate::Standalone("BB_ER_RESCUE140");
+        const bool was_rendering = task_feed143 && self.scheduler.IsRendering();
+        const auto before_tick = was_rendering ? self.scheduler.CurrentTick() : 0;
         task.task(self, data + sizeof(TaskPacket));
+        // Only a newly closed pass, never a no-op task or an explicit flush.
+        if (was_rendering && !self.scheduler.IsRendering() &&
+            before_tick == self.scheduler.CurrentTick()) self.TryPacedFeed143(false, true);
         return;
     }
     const auto& packet = *reinterpret_cast<const DrawPacket*>(data);
@@ -1783,6 +1840,7 @@ void Rasterizer::RunDrawPacket(void* context, const u8* data, u32 size) {
     // normal path, never split an open pass or wait for a busy GPU here.
     static const bool paced_enabled134 = EldenCandidate::Standalone("BB_ER_PACED134");
     static const bool paced_split134 = EldenCandidate::Standalone("BB_ER_SPLIT134");
+    static const bool rescue140 = EldenCandidate::Standalone("BB_ER_RESCUE140");
     // Keep at most one earlier GPU submission outstanding. Unlike a zero-only
     // probe, this can hand off useful work before the previous batch finishes.
     // All actual submits retain the existing normal scheduler path.
@@ -1801,7 +1859,16 @@ void Rasterizer::RunDrawPacket(void* context, const u8* data, u32 size) {
             self.scheduler.versions.entries[0].transfer;
         if (self.paced134.Probe(geometry, draining, left, closed, split)) {
             ++self.paced_checks;
-            if (!self.paced134.Accept(static_cast<unsigned>(self.PendingSubmissions()))) {
+            const auto pending64 = self.PendingSubmissions();
+            const auto pending = static_cast<unsigned>(std::min<u64>(pending64, 5));
+            ++self.paced_pending_bins[pending];
+            // Bounded look-ahead of already recorded work, not an
+            // unbounded queue. Never relax safety for open rendering.
+            self.paced134.extra_pending_limit = rescue140 && closed ? 4 : 1;
+            self.paced134.extra_limit = 3;
+            self.paced134.extra_gap = 96;
+            self.paced134.extra_min_packets = 256;
+            if (!self.paced134.Accept(pending)) {
                 ++self.paced_busy;
             } else {
                 // OnSubmit runs synchronously on the recording front end. Do
@@ -1818,7 +1885,13 @@ void Rasterizer::RunDrawPacket(void* context, const u8* data, u32 size) {
                     if (!closed) {
                         ++self.paced_open;
                     }
-                    self.paced134.Sent(!closed);
+                    ++self.paced_sent_bins[pending];
+                    if (pending > 1) {
+                        ++self.paced_rescued;
+                        self.paced_rescue_packets.fetch_add(self.paced134.packets, std::memory_order_relaxed);
+                        self.paced_rescue_geometry.fetch_add(self.paced134.geometry, std::memory_order_relaxed);
+                    }
+                    self.paced134.Sent(!closed, pending);
                     self.elden_submitted = self.elden_refed = true;
                     ++self.paced_sent;
                     if (BbStats::Enabled()) {
@@ -2097,6 +2170,7 @@ void Rasterizer::PrintPipeStats() {
             std::printf("ER ready seconds=%.3f first=%u second=%u\n", seconds,
                         ready_first.exchange(0), ready_second.exchange(0));
         scheduler.ReportDelivery(delivery_advanced.exchange(0), seconds);
+        buffer_cache.ReportDmaStats(seconds);
         std::printf("ER223 pending probes=%llu hits=%llu seconds=%.3f\n",
                     (unsigned long long)pending_probes, (unsigned long long)pending_hits, seconds);
         pending_probes = pending_hits = 0;
@@ -2107,6 +2181,20 @@ void Rasterizer::PrintPipeStats() {
                         seconds, paced_primary.exchange(0), paced_checks.exchange(0),
                         paced_sent.exchange(0), paced_open.exchange(0), paced_busy.exchange(0),
                         paced_blocked.exchange(0));
+        if (EldenCandidate::Standalone("BB_ER_PACED134")) {
+            const auto rescued = paced_rescued.exchange(0);
+            const auto packets = paced_rescue_packets.exchange(0);
+            const auto geometry = paced_rescue_geometry.exchange(0);
+            std::array<unsigned,6> checked{}, sent{};
+            for (unsigned i=0;i<6;++i) {
+                checked[i] = paced_pending_bins[i].exchange(0);
+                sent[i] = paced_sent_bins[i].exchange(0);
+            }
+            std::printf("ER143 pending seconds=%.3f checks[0,1,2,3,4,5+]=%u,%u,%u,%u,%u,%u accepted=%u,%u,%u,%u,%u,%u rescued=%u packetsSum=%u geometrySum=%u taskChecks=%u taskSent=%u\n",
+                        seconds, checked[0],checked[1],checked[2],checked[3],checked[4],checked[5],
+                        sent[0],sent[1],sent[2],sent[3],sent[4],sent[5],rescued,packets,geometry,
+                        paced_task_checks.exchange(0), paced_task_sent.exchange(0));
+        }
         if (dual_checks.load(std::memory_order_relaxed))
             std::printf("ER130 dual seconds=%.3f checks=%u sent=%u\n",
                         seconds, dual_checks.exchange(0), dual_sent.exchange(0));
@@ -7068,6 +7156,7 @@ void Rasterizer::DepthStencilCopy(bool is_depth, bool is_stencil) {
     ScopeMarkerEnd();
 }
 
+// Guest transfer packets are distinct from shader virtual-address DMA.
 void Rasterizer::FillBuffer(VAddr address, u32 num_bytes, u32 value, bool is_gds) {
     DrainDrawPipe();
     ASSERT_MSG(address % 4 == 0 && num_bytes % 4 == 0,
@@ -7077,6 +7166,7 @@ void Rasterizer::FillBuffer(VAddr address, u32 num_bytes, u32 value, bool is_gds
         if (!buffer_cache.IsRegionGpuModified(address, num_bytes)) {
             u32* buffer = std::bit_cast<u32*>(address);
             std::fill(buffer, buffer + (num_bytes / sizeof(u32)), value);
+            buffer_cache.NoteGuestTransfer(false, true, num_bytes);
             return;
         }
     }
@@ -7086,6 +7176,7 @@ void Rasterizer::FillBuffer(VAddr address, u32 num_bytes, u32 value, bool is_gds
         }
         return buffer_cache.ObtainBuffer(address, num_bytes, true);
     }();
+    buffer_cache.NoteGuestTransfer(true, true, num_bytes);
     runtime.FillBuffer(buffer, offset, num_bytes, value);
 }
 
@@ -7109,6 +7200,7 @@ void Rasterizer::CopyBuffer(VAddr dst, VAddr src, u32 num_bytes, bool dst_gds, b
             !texture_cache.FindImageFromRange(src, num_bytes)) {
             // Both buffers were not transferred to GPU yet. Can safely copy in host memory.
             std::memcpy(std::bit_cast<void*>(dst), std::bit_cast<void*>(src), num_bytes);
+            buffer_cache.NoteGuestTransfer(false, false, num_bytes);
             return;
         }
     }
@@ -7135,6 +7227,7 @@ void Rasterizer::CopyBuffer(VAddr dst, VAddr src, u32 num_bytes, bool dst_gds, b
         .dstOffset = dst_offset,
         .size = num_bytes,
     };
+    buffer_cache.NoteGuestTransfer(true, false, num_bytes);
     runtime.CopyBuffer(src_buffer, dst_buffer, std::span{&copy, 1});
 }
 

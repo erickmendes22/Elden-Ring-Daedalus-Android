@@ -236,18 +236,30 @@ public class GameActivity extends SDLActivity {
                 boolean captureNext = getIntent().getBooleanExtra("er_capture118",false);
                 Os.setenv("BB_ELDEN_BATCH117","0",true);
                 Os.setenv("BB_ER_DIRECT118",directCopy?"1":"0",true);
-                boolean tail124 = getIntent().getBooleanExtra("er_tail124",false);
+                boolean tail124 = false; // Superseded experimental policy, not part of this APK.
                 Os.setenv("BB_ER_TAIL124",tail124?"1":"0",true);
-                boolean open124 = getIntent().getBooleanExtra("er_open124",false);
+                boolean open124 = false; // Superseded experimental policy, not part of this APK.
                 Os.setenv("BB_ER_OPEN124",open124?"1":"0",true);
-                boolean prefix129 = getIntent().getBooleanExtra("er_prefix129",false);
+                boolean prefix129 = false; // Superseded experimental policy, not part of this APK.
                 Os.setenv("BB_ER_PREFIX129",prefix129?"1":"0",true);
-                boolean dual130 = getIntent().getBooleanExtra("er_dual130",false);
+                boolean dual130 = false; // Superseded experimental policy, not part of this APK.
                 Os.setenv("BB_ER_DUAL130",dual130?"1":"0",true);
                 boolean paced134 = getIntent().getBooleanExtra("er_paced134",true);
-                boolean split134 = getIntent().getBooleanExtra("er_split134",false);
-                boolean scoped134 = getIntent().getBooleanExtra("er_scoped134",false);
+                boolean split134 = false; // Superseded experimental policy, not part of this APK.
+                boolean scoped134 = false; // Superseded experimental policy, not part of this APK.
+                boolean noDma148 = false; // No forced-stop diagnostic in the public test app.
+                boolean shaderDma148 = noDma148 || getIntent().getBooleanExtra("er_shader_dma148",false);
+                // Strict mode compiles with DMA discovery enabled, then blocks resource
+                // activation at bind time. It must not hide unresolved reads in the compiler.
+                Os.setenv("BB_DIRECT_MEMORY_ACCESS",shaderDma148?"1":"0",true);
+                boolean eagerDma148 = !noDma148 && getIntent().getBooleanExtra("er_eager_dma148",false);
+                Os.setenv("BB_ER_NO_DMA148",noDma148?"1":"0",true);
+                Os.setenv("BB_ER_LAZY_DMA148",eagerDma148?"0":"1",true);
+                LogExport.note(this,"ER148 eagerShaderDma=" + eagerDma148 + " compilerDma=" + shaderDma148 + " strictNoDma=" + noDma148 + "\n");
                 boolean memo135 = getIntent().getBooleanExtra("er_memo135",true);
+                boolean rescue140 = paced134 && getIntent().getBooleanExtra("er_rescue140",true);
+                Os.setenv("BB_ER_RESCUE140",rescue140?"1":"0",true);
+                LogExport.note(this,"ER143 rescue=" + rescue140 + "\n");
                 Os.setenv("BB_ER_MEMO135",memo135?"1":"0",true);
                 LogExport.note(this,"ER135 compactMemo=" + memo135 + "\n");
                 Os.setenv("BB_ER_PACED134",paced134?"1":"0",true);
