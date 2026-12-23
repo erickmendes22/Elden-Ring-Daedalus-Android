@@ -461,18 +461,7 @@ public class Launcher extends Activity {
         check(games, er("Turbo mode (GPU)", "Modo Turbo (GPU)"), "er_gpu_turbo", false);
         note(games, er("Requests higher GPU clocks during play. May increase heat and battery use.",
                        "Solicita frequências mais altas da GPU durante o jogo. Pode aumentar o aquecimento e o consumo de bateria."));
-        check(games, er("Selective VRS 2×1", "VRS seletivo 2×1"), "er_vrs119", true);
-        check(games, er("Direct Vulkan copy instead of compute (experimental)",
-                        "Cópia direta Vulkan no lugar do compute (experimental)"), "er_direct118", true);
-        check(games, er("Paced GPU queue (experimental)", "Alimentação antecipada da GPU (experimental)"), "er_paced134", true);
-        check(games, er("Bounded GPU queue look-ahead", "Antecipação limitada com fila ocupada"), "er_rescue140", true);
-        check(games, er("Compact exact texture cache (experimental)", "Cache exato de texturas compacto (experimental)"), "er_memo135", true);
-        check(games, er("1.00 G-buffer delivery at pass change (ER159)",
-                        "1.00 Envio do G-buffer na troca de passagem (ER159)"), "er_overlap157", true);
-        check(games, er("Early closed submission (ER155)", "Envio fechado antecipado (ER155)"), "er_feed155", true);
-        check(games, er("Shader optimizations (ER155)", "Otimizações de shaders (ER155)"), "er_shader155", true);
-        check(games, er("Selective water VRS (experimental)", "VRS seletivo na água (experimental)"), "er_water155", false);
-        check(games, er("Turnip profiled render modes (experimental)", "Turnip com seleção por perfil (experimental)"), "er_tu155", false);
+        // The validated optimization suite is fixed in GameActivity, not a launcher setting.
         button(games,"Choose game folder",v->{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),PICK_FOLDER);});
         {
             homeAccessButton = button(games, "Allow access to all files", v -> requestStorageAccess());
@@ -538,6 +527,10 @@ public class Launcher extends Activity {
             erPatch(effects,PatchRecipe.EldenEffect.SSAO,"Desativar oclusão de ambiente (SSAO)");
             erPatch(effects,PatchRecipe.EldenEffect.DECALS,"Desativar marcas nas superfícies");
             erPatch(effects,PatchRecipe.EldenEffect.DYNAMIC_SHADOWS,"Desativar sombras dinâmicas de objetos");
+            erPatch(effects,PatchRecipe.EldenEffect.MOTION_BLUR_OFF,"Desativar motion blur (1.00)");
+            erPatch(effects,PatchRecipe.EldenEffect.REFLECTION_FLAGS_OFF,"Desativar caminho opcional de reflexos (1.00, experimental)");
+            erPatch(effects,PatchRecipe.EldenEffect.VOLUMETRIC_FLAGS_OFF,"Desativar caminho de volumétricos (1.00, experimental)");
+            erPatch(effects,PatchRecipe.EldenEffect.WATER_INTERACTION_OFF,"Desativar interação da água (1.00, experimental)");
             LinearLayout detail=card(patches,er("WORLD DETAIL","DETALHES DO CENÁRIO"));
             final String title=er("Grass density","Densidade da grama")+"  ·  ";
             final String[] grassLabels={er("Default","Padrão"),
@@ -1491,7 +1484,8 @@ public class Launcher extends Activity {
                 for (PatchRecipe.EldenEffect effect : PatchRecipe.EldenEffect.values()) {
                     switch (effect) {
                         case DOF: case BLOOM: case SSAO: case DECALS:
-                        case DYNAMIC_SHADOWS:
+                        case DYNAMIC_SHADOWS: case MOTION_BLUR_OFF:
+                        case REFLECTION_FLAGS_OFF: case VOLUMETRIC_FLAGS_OFF: case WATER_INTERACTION_OFF:
                             if (prefs.getBoolean(effect.preference,false)) effects.add(effect);
                             break;
                         default: break;
@@ -1575,8 +1569,8 @@ public class Launcher extends Activity {
                 if (selection.startsWith("pkg:custom_") && selection.substring(4).matches("[A-Za-z0-9_.-]+")) {
                     pkg = new File(driversDir(),selection.substring(4));
                 } else {
-                    String bundled = "Turnip_V41_Elden_Ring_ER22_V3";
-                    String version = "ER22-V3";
+                    String bundled = "Turnip_V41_Elden_Ring_ER23";
+                    String version = "ER23";
                     pkg = new File(driversDir(),bundled);
                     JSONObject meta = packageMeta(pkg);
                     if (meta == null || !version.equals(meta.optString("packageVersion")) ||
@@ -1612,7 +1606,7 @@ public class Launcher extends Activity {
             e.append("BB_ELDEN_PACED_FEED=1\nBB_ELDEN_SECOND_CLOSED_FEED=0\nBB_ELDEN_FEED_STORED=0\nBB_ELDEN_HUD210=1\n");
             e.append("BB_ELDEN_GEOMETRY211=0\n");
             e.append("BB_ELDEN_GPU211=0\n");
-            e.append("BB_ELDEN_VRS=").append(prefs.getBoolean("er_vrs119",true)?"1":"0").append("\nBB_ELDEN_VRS_CUTOUT=0\n");
+            e.append("BB_ELDEN_VRS=1\nBB_ELDEN_VRS_CUTOUT=0\n");
             e.append("BB_ELDEN_GRAPHICS_BIND_AB=1\nBB_ELDEN_DEPTH_TEST_DRAW_AB=0\n");
             e.append("BB_ELDEN_DRAW_WORK_PROFILE=0\n");
             e.append("BB_ELDEN_DRAW_CLUSTER=1\n");
@@ -1633,10 +1627,6 @@ public class Launcher extends Activity {
         if (report.length() > 0) status(report.toString());
         Intent i = new Intent(this, GameActivity.class);
         i.putExtra("er_capture118",captureNext);
-        i.putExtra("er_direct118",prefs.getBoolean("er_direct118",true));
-        i.putExtra("er_paced134",prefs.getBoolean("er_paced134",true));
-        i.putExtra("er_rescue140",prefs.getBoolean("er_rescue140",true));
-        i.putExtra("er_memo135",prefs.getBoolean("er_memo135",true));
         startActivity(i);
         finish();
     }

@@ -225,10 +225,10 @@ public class GameActivity extends SDLActivity {
                 final android.content.SharedPreferences opts155 = getSharedPreferences("launcher",0);
                 boolean diag155 = opts155.getBoolean("er_diag155",false);
                 boolean diagnostics = diag155 || opts155.getBoolean("er_pair_timings",false);
-                boolean sh155 = opts155.getBoolean("er_shader155",true);
-                boolean feed155 = baseGame && opts155.getBoolean("er_feed155",true);
-                boolean water155 = opts155.getBoolean("er_water155",false);
-                boolean tu155 = opts155.getBoolean("er_tu155",false);
+                boolean sh155 = true;
+                boolean feed155 = baseGame;
+                boolean water155 = true;
+                boolean tu155 = true;
                 Os.setenv("BB_ER155_DIAG",diag155?"1":"0",true);
                 Os.setenv("BB_ER155_FEED",feed155?"1":"0",true);
                 Os.setenv("BB_ER150_VRS_WATER",water155?"1":"0",true);
@@ -247,7 +247,7 @@ public class GameActivity extends SDLActivity {
                 Os.setenv("BB_ELDEN_READY","0",true);
                 Os.setenv("BB_ELDEN_FAULT239",baseGame?"0":"1",true);
                 Os.setenv("BB_ELDEN_INSTANCE239","0",true);
-                boolean directCopy = getIntent().getBooleanExtra("er_direct118",false);
+                boolean directCopy = true;
                 boolean captureNext = getIntent().getBooleanExtra("er_capture118",false);
                 Os.setenv("BB_ELDEN_BATCH117","0",true);
                 Os.setenv("BB_ER_DIRECT118",directCopy?"1":"0",true);
@@ -259,16 +259,15 @@ public class GameActivity extends SDLActivity {
                 Os.setenv("BB_ER_PREFIX129",prefix129?"1":"0",true);
                 boolean dual130 = false; // Superseded experimental policy, not part of this APK.
                 Os.setenv("BB_ER_DUAL130",dual130?"1":"0",true);
-                boolean paced134 = getIntent().getBooleanExtra("er_paced134",true);
-                boolean overlap157 = baseGame && directCopy && paced134 &&
-                    opts155.getBoolean("er_overlap157",true);
+                boolean paced134 = true;
+                boolean overlap157 = baseGame && directCopy && paced134;
                 Os.setenv("BB_ER_OVERLAP157",overlap157?"1":"0",true);
                 LogExport.note(this,"ER159 drain overlap="+overlap157+"\n");
                 boolean split134 = false; // Superseded experimental policy, not part of this APK.
                 boolean scoped134 = false; // Superseded experimental policy, not part of this APK.
                 Os.setenv("BB_DIRECT_MEMORY_ACCESS","0",true);
-                boolean memo135 = getIntent().getBooleanExtra("er_memo135",true);
-                boolean rescue140 = paced134 && getIntent().getBooleanExtra("er_rescue140",true);
+                boolean memo135 = true;
+                boolean rescue140 = paced134;
                 Os.setenv("BB_ER_RESCUE140",rescue140?"1":"0",true);
                 LogExport.note(this,"ER143 rescue=" + rescue140 + "\n");
                 Os.setenv("BB_ER_MEMO135",memo135?"1":"0",true);
@@ -290,7 +289,7 @@ public class GameActivity extends SDLActivity {
                 Os.setenv("BB_ELDEN_PENDING223","0",true);
                 Os.setenv("BB_ELDEN_GEOMETRY211","0",true);
                 LogExport.note(this, "ER241 empty239=" + !baseGame + " FEX cpuBase=0.2.33 nativeReads=false pending=false inlineSignals=false pipePark=false\n");
-                boolean vrs = getSharedPreferences("launcher",0).getBoolean("er_vrs119",true);
+                boolean vrs = true;
                 Os.setenv("BB_ELDEN_VRS",vrs?"1":"0",true);
                 LogExport.note(this,"ER119 selective VRS 2x1 requested=" + vrs + "\n");
                 Os.setenv("BB_ELDEN_VRS_CUTOUT","0",true);

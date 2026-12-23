@@ -14,7 +14,7 @@ final class EldenGrass {
     // ORIGINAL omits the write entirely. Never encode a zero instance count.
     static final int ORIGINAL = 0;
     static final List<Integer> LEVELS = List.of(ORIGINAL,2048);
-    static int normalize(int saved) { return saved == 2048 ? 2048 : ORIGINAL; }
+    static int normalize(int saved) { return LEVELS.contains(saved) ? saved : ORIGINAL; }
 
     // Run before saving the preparation stamp. Probe every patch location,
     // including the optional effects, without applying the probe to the game.
@@ -33,8 +33,12 @@ final class EldenGrass {
             return null;
         }
         List<String> labels = new ArrayList<>();
+        var preparationProbe = EnumSet.allOf(PatchRecipe.EldenEffect.class);
+        // New optional 1.00 patches must not block preparation of a previously
+        // supported executable variant. Validate them when selected at launch.
+        preparationProbe.removeIf(PatchRecipe.EldenEffect::newOptional100);
         if (recipe(executable, boot, 1280, 720, true,
-                   EnumSet.allOf(PatchRecipe.EldenEffect.class), 2048, labels) == null) return null;
+                   preparationProbe, 2048, labels) == null) return null;
         return labels.get(0);
     }
 
@@ -65,13 +69,13 @@ final class EldenGrass {
             Set<PatchRecipe.EldenEffect> effects, int limit) {
         var selected = EnumSet.noneOf(PatchRecipe.EldenEffect.class);
         selected.addAll(effects);
-        if (limit == 2048) selected.add(PatchRecipe.EldenEffect.GRASS_LIMIT);
+        if (limit != ORIGINAL && LEVELS.contains(limit)) selected.add(PatchRecipe.EldenEffect.GRASS_LIMIT);
         else selected.remove(PatchRecipe.EldenEffect.GRASS_LIMIT);
         return selected;
     }
 
     static boolean setLimit(byte[] patch, int limit) {
-        if (limit != 2048 || patch.length < 45) return false;
+        if (limit == ORIGINAL || !LEVELS.contains(limit) || patch.length < 45) return false;
         ByteBuffer b = ByteBuffer.wrap(patch).order(ByteOrder.LITTLE_ENDIAN);
         if (b.getLong(0) != 0x3248435441504242L) return false; // BBPATCH2
         long base = b.getLong(8), count = b.getLong(16);

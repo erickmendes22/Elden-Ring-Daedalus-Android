@@ -40,6 +40,13 @@ public class TestElden234 {
             if (!"1280x720".equals(PatchRecipe.eldenResolution(old))) throw new AssertionError(old);
         for (PatchRecipe.EldenEffect effect:PatchRecipe.EldenEffect.values())
             if ("elden_patch_one_shadow_cascade".equals(effect.preference)) throw new AssertionError();
+        for (var option : List.of(PatchRecipe.EldenEffect.MOTION_BLUR_OFF,
+                PatchRecipe.EldenEffect.REFLECTION_FLAGS_OFF, PatchRecipe.EldenEffect.VOLUMETRIC_FLAGS_OFF,
+                PatchRecipe.EldenEffect.WATER_INTERACTION_OFF)) {
+            if (!option.supports(false) || option.supports(true)) throw new AssertionError(option);
+        }
+        if (EldenGrass.normalize(1024)!=0 || EldenGrass.setLimit(patch(),1024))
+            throw new AssertionError("Rejected grass reduction must not be restored");
         if(!EldenGrass.LEVELS.equals(List.of(0,2048))) throw new AssertionError();
         var effects=EnumSet.of(PatchRecipe.EldenEffect.DOF,PatchRecipe.EldenEffect.GRASS_LIMIT);
         var original=EldenGrass.selectEffects(effects,EldenGrass.ORIGINAL);

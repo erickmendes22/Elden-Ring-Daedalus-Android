@@ -138,8 +138,37 @@ final class PatchRecipe {
             new EldenWrite(0x02d04fe7, "7717ffc9", "6690ffc9"),
             new EldenWrite(0x02d4c90d, "7717ffc9", "6690ffc9"),
             new EldenWrite(0x02d1afbc, "7711ffc9", "6690ffc9")),
+        // Verified against the 01.00 executable and its Gconfig_MotionBlurQuality
+        // table: these four booleans are scoped to motion blur, not materials.
+        MOTION_BLUR_OFF("elden_patch_motion_blur_off", "Disable motion blur quality flags (1.00)",
+            new EldenWrite(0x01d057e2, "803a000f9506", "c606000f1f00"),
+            new EldenWrite(0x01d057e8, "807a01000f954601", "c64601000f1f4000"),
+            new EldenWrite(0x01d057f0, "807a02000f954602", "c64602000f1f4000"),
+            new EldenWrite(0x01d0580a, "807a03000f954610", "c64610000f1f4000")),
+        // Gconfig_ReflectionQuality field 0 -> selected config +0x88.
+        // The engine has its own disabled branches (e.g. 0x02e6fc58),
+        // including a fallback texture binding at 0x02cb3c0b.
+        REFLECTION_FLAGS_OFF("elden_patch_reflection_flags_off", "Disable optional reflection path (1.00, experimental)",
+            new EldenWrite(0x01d060b2, "803a000f9506", "c606000f1f00")),
+        // Gconfig_VolumetricEffectQuality field 0 -> selected config +0xa8
+        // -> view +0x1d2. Native branches skip work and select fallback.
+        VOLUMETRIC_FLAGS_OFF("elden_patch_volumetric_flags_off", "Disable volumetric path (1.00, experimental)",
+            new EldenWrite(0x01d06613, "803f00410f9547dd", "41c647dd000f1f00")),
+        // Gconfig_WaterQuality -> selected config +0xa4. The interaction
+        // simulation has a native disabled path, including normal/height
+        // map handling. No changes to the water material shaders or VRS.
+        WATER_INTERACTION_OFF("elden_patch_water_interaction_off", "Disable water interaction quality path (1.00, experimental)",
+            new EldenWrite(0x01d06299, "803c08000f9507", "c607000f1f4000")),
         GRASS_LIMIT("elden_patch_grass_limit", "Limit grass instances to 2048",
             new EldenWrite(GRASS_100, "e8979b1601", "b800080000"));
+
+        boolean supports(boolean update) {
+            return !update || !newOptional100();
+        }
+
+        boolean newOptional100() {
+            return this == MOTION_BLUR_OFF || this == REFLECTION_FLAGS_OFF || this == VOLUMETRIC_FLAGS_OFF || this == WATER_INTERACTION_OFF;
+        }
 
         final String preference;
         final String label;
@@ -220,7 +249,7 @@ final class PatchRecipe {
                 writes.add(new EldenWrite(0x02021e41, "0900", "eb06"));
             }
             for (EldenEffect effect : EldenEffect.values()) {
-                if (effects.contains(effect)) {
+                if (effects.contains(effect) && effect.supports(update)) {
                     for (EldenWrite w : effect.writes) writes.add(update ? update117(w) : w);
                 }
             }
@@ -276,7 +305,7 @@ final class PatchRecipe {
             if (patchResolution) included.add(width == 1280 ? "720p (Bachata Plus)" : width + "x" + height);
             if (fps60) included.add("60 FPS");
             for (EldenEffect effect : EldenEffect.values()) {
-                if (effects.contains(effect)) included.add(effect.label);
+                if (effects.contains(effect) && effect.supports(update)) included.add(effect.label);
             }
             return out.array();
         } catch (Exception e) { eldenFailure = e.toString(); return null; }

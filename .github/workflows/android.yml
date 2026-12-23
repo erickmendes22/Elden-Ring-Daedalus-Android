@@ -262,6 +262,9 @@ jobs:
           test -f "$jar"
           javac -classpath "$jar" -d "$RUNNER_TEMP/er234" "$d"/{EldenGrass,EldenDriver,PatchRecipe}.java tests/TestElden234.java
           java -cp "$RUNNER_TEMP/er234:$jar" com.daedalus.eldenring.TestElden234
+          python3 tests/test_elden_eboot160.py
+          python3 tests/test_elden_eboot160_schedule.py
+          python3 tests/test_elden_fixed160.py
           g++ -std=c++20 -O3 -Wall -Wextra -Werror -Igpu/shadps4 tests/test_er234_pending.cpp -o "$RUNNER_TEMP/er234-pending"
           "$RUNNER_TEMP/er234-pending"
       - name: Validate CPU7 worker affinity
