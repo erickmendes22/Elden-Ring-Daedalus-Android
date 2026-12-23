@@ -69,6 +69,20 @@ public class TestElden234 {
             if(EldenGrass.setLimit(p,2048)) throw new AssertionError(i);
         }
         for(int len=0;len<45;len++) if(EldenGrass.setLimit(Arrays.copyOf(patch(),len),2048)) throw new AssertionError();
+        String directory="Turnip_V41_Elden_Ring_ER23", label="TURNIP ELDEN RING";
+        String v="ER23", library="libvulkan_freedreno.so";
+        if (!directory.equals(EldenDriver.bundledDirectory(directory,label,v,library)))
+            throw new AssertionError("Public label must not become the installation directory");
+        for (String[] invalid:List.of(new String[]{"TURNIP_ELDEN_RING",label,v,library},
+                new String[]{directory,"Turnip V41 Elden Ring ER23",v,library},
+                new String[]{directory,label,"ER22",library},
+                new String[]{directory,label,v,"other.so"},
+                new String[]{"../driver",label,v,library},
+                new String[]{directory,"",v,library})) {
+            try { EldenDriver.bundledDirectory(invalid[0],invalid[1],invalid[2],invalid[3]);
+                  throw new AssertionError(Arrays.toString(invalid)); }
+            catch (IOException expected) {}
+        }
         File dir=Files.createTempDirectory("er-driver").toFile();
         File lib=new File(dir,"libvulkan_freedreno.so");
         byte[] h={127,'E','L','F',2,1,1,0,0,0,0,0,0,0,0,0,3,0,(byte)183,0};

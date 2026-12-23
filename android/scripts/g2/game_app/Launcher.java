@@ -1655,13 +1655,13 @@ public class Launcher extends Activity {
                 if (selection.startsWith("pkg:custom_") && selection.substring(4).matches("[A-Za-z0-9_.-]+")) {
                     pkg = new File(driversDir(),selection.substring(4));
                 } else {
-                    String bundled = "Turnip_V41_Elden_Ring_ER23";
-                    String version = "ER23";
+                    String bundled = EldenDriver.BUNDLED_DIRECTORY;
+                    String version = EldenDriver.BUNDLED_VERSION;
                     pkg = new File(driversDir(),bundled);
                     JSONObject meta = packageMeta(pkg);
                     if (meta == null || !version.equals(meta.optString("packageVersion")) ||
-                            !"TURNIP ELDEN RING".equals(meta.optString("name")) ||
-                            !"libvulkan_freedreno.so".equals(packageLibrary(pkg))) {
+                            !EldenDriver.BUNDLED_LABEL.equals(meta.optString("name")) ||
+                            !EldenDriver.BUNDLED_LIBRARY.equals(packageLibrary(pkg))) {
                         try (InputStream in = getAssets().open("drivers/" + bundled + ".zip")) {
                             if (!bundled.equals(unpackDriver(in,bundled,true))) throw new IOException(bundled);
                         }
@@ -1858,13 +1858,16 @@ public class Launcher extends Activity {
             String name = meta.optString("name", fallbackName).replaceAll("[^A-Za-z0-9._-]+", "_");
             if (name.isEmpty() || name.startsWith(".")) name = "driver";
             if (name.length() > 60) name = name.substring(0, 60);
-            {
-                if (bundled && !name.equals(fallbackName)) throw new IOException("Unexpected bundled driver");
-                if (!bundled) {
-                    String base="custom_"+name;
-                    name=base;
-                    for(int n=2;new File(driversDir(),name).exists();n++) name=base+"_"+n;
-                }
+            if (bundled) {
+                // The display label is not the private directory name. Verify the pinned
+                // package identity before selecting the fixed directory; never derive
+                // the bundled destination from the public label.
+                name=EldenDriver.bundledDirectory(fallbackName,meta.optString("name",""),
+                    meta.optString("packageVersion",""),meta.optString("libraryName",""));
+            } else {
+                String base="custom_"+name;
+                name=base;
+                for(int n=2;new File(driversDir(),name).exists();n++) name=base+"_"+n;
             }
             File dir = new File(driversDir(), name);
             if (dir.exists()) deleteTree(dir);

@@ -38,6 +38,8 @@ assert 'setupGame.setVisibility(access?View.VISIBLE:View.GONE)' in a
 assert 'setupInstall=primaryButton(setupGame,er("Install PKG","Instalar PKG"),v->installPkg(0))' in a
 assert 'setupFolder=button(setupGame,er("Choose folder","Escolher pasta"),v->chooseGameFolder())' in a
 assert '"TURNIP ELDEN RING"' in a
+assert 'name=EldenDriver.bundledDirectory(fallbackName' in a
+assert 'bundled && !name.equals(fallbackName)' not in a
 assert (d.parents[2]/'ELDEN_RING_VERSION').read_text().strip()=='0.1.1'
 assert int((d.parents[2]/'ELDEN_RING_VERSION_CODE').read_text())>111125
 print('PASS five grouped patches, grass, setup flow, return/exit, no capture UI, driver label and monotonic version')

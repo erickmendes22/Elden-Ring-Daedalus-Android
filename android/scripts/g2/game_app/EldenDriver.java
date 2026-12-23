@@ -7,7 +7,22 @@ import java.io.RandomAccessFile;
 
 /** Driver ZIPs use one flat directory. Never pass arbitrary paths to the loader. */
 final class EldenDriver {
+    static final String BUNDLED_DIRECTORY = "Turnip_V41_Elden_Ring_ER23";
+    static final String BUNDLED_LABEL = "TURNIP ELDEN RING";
+    static final String BUNDLED_VERSION = "ER23";
+    static final String BUNDLED_LIBRARY = "libvulkan_freedreno.so";
+
     private EldenDriver() {}
+
+    static String bundledDirectory(String expectedDirectory, String label, String version, String library)
+            throws IOException {
+        if (!BUNDLED_DIRECTORY.equals(expectedDirectory) ||
+                !BUNDLED_LABEL.equals(label) ||
+                !BUNDLED_VERSION.equals(version) ||
+                !BUNDLED_LIBRARY.equals(library))
+            throw new IOException("Unexpected bundled driver");
+        return BUNDLED_DIRECTORY;
+    }
     static void validate(File dir, String library) throws IOException {
         if (!library.matches("[A-Za-z0-9_+.-]+[.]so") || library.startsWith("."))
             throw new IOException("Invalid Vulkan library name");
