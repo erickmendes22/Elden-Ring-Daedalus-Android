@@ -4879,6 +4879,19 @@
   "Diagnostics": {
     "pt": "Diagnóstico"
   },
+  "Capture shaders": {
+    "pt": "Capturar shaders",
+    "es": "Capturar shaders",
+    "fr": "Capturer les shaders",
+    "de": "Shader erfassen",
+    "it": "Cattura shader",
+    "ru": "Захват шейдеров",
+    "ja": "シェーダーをキャプチャ",
+    "ko": "셰이더 캡처",
+    "zh": "捕获着色器",
+    "tr": "Gölgelendiricileri yakala",
+    "pl": "Przechwyć shadery"
+  },
   "Capture GPU frame": {
     "pt": "Capturar quadro da GPU"
   },
