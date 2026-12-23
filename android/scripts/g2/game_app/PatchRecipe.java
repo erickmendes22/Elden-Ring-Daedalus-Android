@@ -148,16 +148,12 @@ final class PatchRecipe {
         // Gconfig_ReflectionQuality field 0 -> selected config +0x88.
         // The engine has its own disabled branches (e.g. 0x02e6fc58),
         // including a fallback texture binding at 0x02cb3c0b.
-        REFLECTION_FLAGS_OFF("elden_patch_reflection_flags_off", "Disable optional reflection path (1.00, experimental)",
+        REFLECTION_FLAGS_OFF("elden_patch_reflection_flags_off", "Disable optional reflection path (1.00)",
             new EldenWrite(0x01d060b2, "803a000f9506", "c606000f1f00")),
-        // Gconfig_VolumetricEffectQuality field 0 -> selected config +0xa8
-        // -> view +0x1d2. Native branches skip work and select fallback.
-        VOLUMETRIC_FLAGS_OFF("elden_patch_volumetric_flags_off", "Disable volumetric path (1.00, experimental)",
-            new EldenWrite(0x01d06613, "803f00410f9547dd", "41c647dd000f1f00")),
         // Gconfig_WaterQuality -> selected config +0xa4. The interaction
         // simulation has a native disabled path, including normal/height
         // map handling. No changes to the water material shaders or VRS.
-        WATER_INTERACTION_OFF("elden_patch_water_interaction_off", "Disable water interaction quality path (1.00, experimental)",
+        WATER_INTERACTION_OFF("elden_patch_water_interaction_off", "Disable water interaction quality path (1.00)",
             new EldenWrite(0x01d06299, "803c08000f9507", "c607000f1f4000")),
         GRASS_LIMIT("elden_patch_grass_limit", "Limit grass instances to 2048",
             new EldenWrite(GRASS_100, "e8979b1601", "b800080000"));
@@ -167,7 +163,7 @@ final class PatchRecipe {
         }
 
         boolean newOptional100() {
-            return this == MOTION_BLUR_OFF || this == REFLECTION_FLAGS_OFF || this == VOLUMETRIC_FLAGS_OFF || this == WATER_INTERACTION_OFF;
+            return this == MOTION_BLUR_OFF || this == REFLECTION_FLAGS_OFF || this == WATER_INTERACTION_OFF;
         }
 
         final String preference;

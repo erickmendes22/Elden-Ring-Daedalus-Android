@@ -39,9 +39,10 @@ public class TestElden234 {
         for (String old:new String[]{null,"","1152x648","1024x576","896x504","768x432"})
             if (!"1280x720".equals(PatchRecipe.eldenResolution(old))) throw new AssertionError(old);
         for (PatchRecipe.EldenEffect effect:PatchRecipe.EldenEffect.values())
-            if ("elden_patch_one_shadow_cascade".equals(effect.preference)) throw new AssertionError();
+            if ("elden_patch_one_shadow_cascade".equals(effect.preference) ||
+                "elden_patch_volumetric_flags_off".equals(effect.preference)) throw new AssertionError();
         for (var option : List.of(PatchRecipe.EldenEffect.MOTION_BLUR_OFF,
-                PatchRecipe.EldenEffect.REFLECTION_FLAGS_OFF, PatchRecipe.EldenEffect.VOLUMETRIC_FLAGS_OFF,
+                PatchRecipe.EldenEffect.REFLECTION_FLAGS_OFF,
                 PatchRecipe.EldenEffect.WATER_INTERACTION_OFF)) {
             if (!option.supports(false) || option.supports(true)) throw new AssertionError(option);
         }

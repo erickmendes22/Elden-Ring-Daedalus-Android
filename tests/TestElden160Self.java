@@ -22,7 +22,6 @@ public final class TestElden160Self {
             PatchRecipe.EldenEffect.SSAO,PatchRecipe.EldenEffect.DECALS,PatchRecipe.EldenEffect.DYNAMIC_SHADOWS);
         var all=EnumSet.copyOf(base); all.add(PatchRecipe.EldenEffect.MOTION_BLUR_OFF);
         all.add(PatchRecipe.EldenEffect.REFLECTION_FLAGS_OFF);
-        all.add(PatchRecipe.EldenEffect.VOLUMETRIC_FLAGS_OFF);
         all.add(PatchRecipe.EldenEffect.WATER_INTERACTION_OFF);
         if(!"Elden Ring Gr 1.0.0".equals(EldenGrass.verifyPrepared(exe,new File(args[1]))))
             throw new AssertionError(PatchRecipe.eldenFailure);
@@ -32,13 +31,12 @@ public final class TestElden160Self {
                 List<String> oldLabels=new ArrayList<>(), newLabels=new ArrayList<>();
                 var old=parse(EldenGrass.recipe(exe,boot,w,h,fps,base,2048,oldLabels));
                 var newer=parse(EldenGrass.recipe(exe,boot,w,h,fps,all,2048,newLabels));
-                if(newer.size()!=old.size()+7)throw new AssertionError();
+                if(newer.size()!=old.size()+6 || newer.containsKey(0x01d06613L-0x400000))throw new AssertionError();
                 for(var e:old.entrySet()){
                     if(!Arrays.equals(e.getValue(),newer.get(e.getKey())))throw new AssertionError();
                 }
                 if(!newLabels.contains(PatchRecipe.EldenEffect.MOTION_BLUR_OFF.label)||
                    !newLabels.contains(PatchRecipe.EldenEffect.REFLECTION_FLAGS_OFF.label)||
-                   !newLabels.contains(PatchRecipe.EldenEffect.VOLUMETRIC_FLAGS_OFF.label)||
                    !newLabels.contains(PatchRecipe.EldenEffect.WATER_INTERACTION_OFF.label))throw new AssertionError();
             }
         }

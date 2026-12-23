@@ -17,12 +17,12 @@ def writes(effect):
             re.findall(r'new EldenWrite\(0x([a-fA-F0-9]+), "([a-f0-9]+)", "([a-f0-9]+)"\)',src)]
 motion=writes('MOTION_BLUR_OFF')
 reflection=writes('REFLECTION_FLAGS_OFF')
-volumetric=writes('VOLUMETRIC_FLAGS_OFF')
 water=writes('WATER_INTERACTION_OFF')
-assert len(motion)==4 and len(reflection)==1 and len(volumetric)==1 and len(water)==1
+assert len(motion)==4 and len(reflection)==1 and len(water)==1
 # All effects and resolution/FPS writes must be disjoint in the 1.00 recipe.
+assert "VOLUMETRIC_FLAGS_OFF" not in source and "0x01d06613" not in source
 allwrites=[]
-for effect in ('DOF','BLOOM','SSAO','DECALS','DYNAMIC_SHADOWS','MESH_LOD','MOTION_BLUR_OFF','REFLECTION_FLAGS_OFF','VOLUMETRIC_FLAGS_OFF','WATER_INTERACTION_OFF'):
+for effect in ('DOF','BLOOM','SSAO','DECALS','DYNAMIC_SHADOWS','MESH_LOD','MOTION_BLUR_OFF','REFLECTION_FLAGS_OFF','WATER_INTERACTION_OFF'):
     allwrites+=writes(effect)
 allwrites.append((0x01f04054,bytes.fromhex('e8979b1601'),bytes.fromhex('b800080000')))
 for a,o,n in allwrites:
@@ -33,18 +33,12 @@ if len(sys.argv)>1:
     b=Path(sys.argv[1]).read_bytes()
     assert hashlib.sha256(b).hexdigest()=='1c47e284f20b449ecccf46f00f2dbf8501f922d802a72aa2768a92fa036a94ae'
     for a,o,_ in allwrites: assert b[a-0x3e2e50:a-0x3e2e50+len(o)]==o,hex(a)
-    # Verify original consumers: selected quality flag, transfer into the
-    # volumetric view and the engine's existing disabled condition.
+    # Verify original consumers of the retained quality flags.
     evidence = {
         0x02d70cab: 'c5f810843190020000', # reflection record -> active config
         0x02d70cc5: 'c5f8118088000000',
         0x02e6fc51: '80b9880000000074b0', # native reflection gate
         0x02cb3c04: '80ba88000000007409', # texture fallback
-        0x02d70d3c: 'c5fc10849130030000',
-        0x02d70d45: 'c5fc1180a8000000',
-        0x02d82e9e: '8a89a80000008888d2010000',
-        0x02cb1c70: '4180bed2010000000f84af000000',
-        0x02cb4ee2: '80b8d2010000007421', # fallback resource
         0x02d70ce2: '8a94111c0300008890a4000000', # water quality -> active config
         0x02d49f42: '80b8a4000000000f840d030000',
         0x02d4a797: '80b8a4000000000f84df030000',
@@ -62,12 +56,9 @@ def code(body,restype,*types):
     assert libc.mprotect(addr,4096,mmap.PROT_READ|mmap.PROT_EXEC)==0
     return mem,c.CFUNCTYPE(restype,*types)(addr)
 # Execute the exact writes independently and in the same sequence.
-# For the volumetric block R15 points 35 bytes into the output.
-# Save R15 (callee saved); RDI continues to point at input.
 for group, indices, src_indices, prefix, suffix in [
     (motion, (0,1,2,16), (0,1,2,3), bytes.fromhex('4889fa'), b''),
     (reflection, (0,), (0,), bytes.fromhex('4889fa'), b''),
-    (volumetric, (0,), (0,), bytes.fromhex('41574c8d7e23'), bytes.fromhex('415f')),
     (water, (0,), (0,), bytes.fromhex('4889f84889f731c9'), b''),
 ]:
     for use in (False,True):
@@ -84,4 +75,4 @@ for group, indices, src_indices, prefix, suffix in [
 m,fn=code(bytes.fromhex('b800080000'),c.c_uint32)
 assert fn()==2048
 m.close()
-print('PASS native motion/reflection/volumetric/water flags, guarded output, unchanged grass')
+print('PASS native motion/reflection/water flags, guarded output, unchanged grass')

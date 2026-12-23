@@ -63,7 +63,7 @@ bool Segmented(const char* id, int& value, const char* const* labels, int count,
         (ImGui::GetContentRegionAvail().x - style.ItemSpacing.x * float(count - 1)) / float(count);
     ImGui::PushID(id);
     const float factor = BbSettings::Get().elden_ring ? style.FontScaleMain : 1.f;
-    ImGui::PushFont(nullptr, ImGui::GetFontSize() * 0.85f / factor);
+    ImGui::PushFont(nullptr, ImGui::GetFontSize() * (BbSettings::Get().elden_ring ? .95f : .85f) / factor);
     for (int i = 0; i < count; ++i) {
         if (i) {
             ImGui::SameLine();
@@ -193,14 +193,14 @@ void AndroidMenu(float base_scale, float frame_ms, bool& keep_open) {
     const float scale=base_scale*TouchScale;
     const float screen=viewport->WorkSize.x;
     const float width=std::floor(s.elden_ring
-        ? std::min(screen, std::clamp(screen*.38f, 490.f*scale, 620.f*scale))
+        ? std::min(screen, std::clamp(screen*.42f, 510.f*scale, 740.f*scale))
         : screen*PanelShare);
     const float left=s.elden_ring ? 0.f : screen-width;
     panel_left_norm.store(left/std::max(screen,1.f));
     panel_right_norm.store((left+width)/std::max(screen,1.f));
     if(s.elden_ring)
         ImGui::GetBackgroundDrawList()->AddRectFilled(viewport->WorkPos,
-            {viewport->WorkPos.x+screen,viewport->WorkPos.y+viewport->WorkSize.y},IM_COL32(0,8,7,105));
+            {viewport->WorkPos.x+screen,viewport->WorkPos.y+viewport->WorkSize.y},IM_COL32(0,8,7,78));
     ImGui::SetNextWindowPos({viewport->WorkPos.x+left,viewport->WorkPos.y});
     ImGui::SetNextWindowSize({width,viewport->WorkSize.y});
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,0.f);
@@ -220,7 +220,7 @@ void AndroidMenu(float base_scale, float frame_ms, bool& keep_open) {
     ImGui::PushStyleColor(ImGuiCol_SliderGrabActive,ImVec4(.95f,.81f,.53f,1));
     ImGui::PushStyleColor(ImGuiCol_Text,ImVec4(.94f,.92f,.86f,1));
     // ImGui applies FontScaleMain to PushFont sizes. Avoid scaling twice on high-DPI screens.
-    ImGui::PushFont(nullptr,s.elden_ring ? 18*TouchScale : 18*scale);
+    ImGui::PushFont(nullptr,s.elden_ring ? 20*TouchScale : 18*scale);
     const auto flags=ImGuiWindowFlags_NoTitleBar|ImGuiWindowFlags_NoResize|ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoCollapse|ImGuiWindowFlags_NoSavedSettings;
     ImGui::GetIO().MouseDrawCursor=false;
     if(ImGui::Begin("##android_menu",nullptr,flags)) {
@@ -242,7 +242,6 @@ void AndroidMenu(float base_scale, float frame_ms, bool& keep_open) {
                 ImGui::TextUnformatted(stats);
             }
             if(DrawerRow("Resume",Glyph::Play))keep_open=false;
-            if(DrawerRow("Capture shaders",Glyph::Capture) && Vulkan::FrameCapture::Request())keep_open=false;
         } else {
             const float resume_width=std::max(ImGui::CalcTextSize(BbLocale::Text("Resume")).x+24*scale,ImGui::GetContentRegionAvail().x*.34f);
             ImGui::TextColored(spider_man ? ImVec4(.98f,.55f,.53f,1) : ImVec4(.85f,.73f,.48f,1), "%s",
@@ -260,7 +259,14 @@ void AndroidMenu(float base_scale, float frame_ms, bool& keep_open) {
         if(const float travel=pending_scroll.exchange(0.f);travel!=0.f)ImGui::SetScrollY(ImGui::GetScrollY()-travel*viewport->WorkSize.y);
         if(s.elden_ring) {
             Section("Display");
-            Toggle("Fullscreen",s.fullscreen);
+            ImGui::TextUnformatted(BbLocale::Text("Fullscreen"));
+            ImGui::SameLine(ImGui::GetWindowWidth()*.43f);
+            const char* display_modes[]={"Off","On"};
+            int fullscreen=s.fullscreen ? 1 : 0;
+            if(Segmented("fullscreen",fullscreen,display_modes,2)){
+                Store(s.fullscreen,fullscreen==1);
+                BbSettings::Save();dirty=false;
+            }
             Section("ZeroFG");
             const char* factors[]={"Off","2x","3x","4x"};
             int choice=std::clamp(s.zero_factor.load()-1,0,3);
@@ -347,6 +353,7 @@ void AndroidMenu(float base_scale, float frame_ms, bool& keep_open) {
         if(s.elden_ring) {
             Section("Diagnostics");
             if(DrawerRow("Export log",Glyph::Log))runtime_mobile_action(0);
+            if(DrawerRow("Capture shaders",Glyph::Capture) && Vulkan::FrameCapture::Request())keep_open=false;
         }
         ImGui::EndChild();ImGui::Separator();
         if(s.elden_ring) {

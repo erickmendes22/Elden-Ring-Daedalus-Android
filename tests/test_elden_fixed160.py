@@ -14,3 +14,15 @@ assert '"er_gpu_turbo", false' in a
 assert 'BB_ELDEN_VRS=1' in a
 assert 'BB_ELDEN_VRS_CUTOUT","0"' in b
 print('PASS all 10 launcher preferences fixed, no force of GPU Turbo')
+
+recipe=(d/'PatchRecipe.java').read_text()
+assert 'VOLUMETRIC_FLAGS_OFF' not in a+recipe
+assert 'elden_patch_volumetric_flags_off' not in a+recipe
+assert '0x01d06613' not in recipe
+assert 'experimental)' not in a+recipe
+assert 'prefs.getBoolean(patch.preference,false),off->prefs.edit().putBoolean(patch.preference,off).apply()' in a
+assert 'er("On","Ligado"),er("Off","Desligado")' in a
+assert a.count('erPatch(')==9  # eight independent effect rows plus the helper definition
+overlay=(d.parents[3]/'gpu/shim/bbport_overlay_android.cpp').read_text()
+assert overlay.index('Section("Diagnostics")') < overlay.index('DrawerRow("Capture shaders"')
+print('PASS removed volumetric patch and compact effect rows; capture grouped with diagnostics')

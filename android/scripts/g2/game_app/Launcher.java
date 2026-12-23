@@ -519,30 +519,22 @@ public class Launcher extends Activity {
                     choose.setText(er("Resolution","Resolução")+"  ·  "+labels[n]);
                     dialog.dismiss();
                 }).setNegativeButton(AppLanguage.text("Cancel"),null).show());
-            check(options,"60 FPS","elden_patch_60fps",true);
-            note(options,"Changes apply on the next game start.");
+            erChoice(options,er("Frame rate","Limite de FPS"),er("Default","Padrão"),"60 FPS",
+                prefs.getBoolean("elden_patch_60fps",true),on->prefs.edit().putBoolean("elden_patch_60fps",on).apply());
+            note(options,er("Changes apply on the next game start.","Alterações aplicadas ao iniciar o jogo."));
             LinearLayout effects=card(patches,er("IMAGE EFFECTS","EFEITOS DE IMAGEM"));
-            erPatch(effects,PatchRecipe.EldenEffect.DOF,"Desativar profundidade de campo");
-            erPatch(effects,PatchRecipe.EldenEffect.BLOOM,"Desativar brilho difuso (bloom)");
-            erPatch(effects,PatchRecipe.EldenEffect.SSAO,"Desativar oclusão de ambiente (SSAO)");
-            erPatch(effects,PatchRecipe.EldenEffect.DECALS,"Desativar marcas nas superfícies");
-            erPatch(effects,PatchRecipe.EldenEffect.DYNAMIC_SHADOWS,"Desativar sombras dinâmicas de objetos");
-            erPatch(effects,PatchRecipe.EldenEffect.MOTION_BLUR_OFF,"Desativar motion blur (1.00)");
-            erPatch(effects,PatchRecipe.EldenEffect.REFLECTION_FLAGS_OFF,"Desativar caminho opcional de reflexos (1.00, experimental)");
-            erPatch(effects,PatchRecipe.EldenEffect.VOLUMETRIC_FLAGS_OFF,"Desativar caminho de volumétricos (1.00, experimental)");
-            erPatch(effects,PatchRecipe.EldenEffect.WATER_INTERACTION_OFF,"Desativar interação da água (1.00, experimental)");
+            erPatch(effects,PatchRecipe.EldenEffect.DOF,"Depth of field","Profundidade de campo");
+            erPatch(effects,PatchRecipe.EldenEffect.BLOOM,"Bloom","Bloom");
+            erPatch(effects,PatchRecipe.EldenEffect.MOTION_BLUR_OFF,"Motion blur (1.00)","Motion blur (1.00)");
+            LinearLayout light=card(patches,er("LIGHTING & SURFACES","ILUMINAÇÃO E SUPERFÍCIES"));
+            erPatch(light,PatchRecipe.EldenEffect.SSAO,"Ambient occlusion (SSAO)","Oclusão de ambiente (SSAO)");
+            erPatch(light,PatchRecipe.EldenEffect.DYNAMIC_SHADOWS,"Dynamic object shadows","Sombras dinâmicas");
+            erPatch(light,PatchRecipe.EldenEffect.REFLECTION_FLAGS_OFF,"Optional reflections (1.00)","Reflexos opcionais (1.00)");
+            erPatch(light,PatchRecipe.EldenEffect.DECALS,"Decals","Marcas nas superfícies");
             LinearLayout detail=card(patches,er("WORLD DETAIL","DETALHES DO CENÁRIO"));
-            final String title=er("Grass density","Densidade da grama")+"  ·  ";
-            final String[] grassLabels={er("Default","Padrão"),
-                er("Reduced","Reduzida")+" · 2048"};
-            Button grassButton=button(detail,title+grassLabels[EldenGrass.LEVELS.indexOf(grassLimit())],null);
-            grassButton.setOnClickListener(v -> new ExpeditionDialog(this)
-                .setTitle(er("Grass density","Densidade da grama"))
-                .setSingleChoiceItems(grassLabels,EldenGrass.LEVELS.indexOf(grassLimit()),(dialog,n)->{
-                    prefs.edit().putInt("er_grass234",EldenGrass.LEVELS.get(n)).apply();
-                    grassButton.setText(title+grassLabels[n]);
-                    dialog.dismiss();
-                }).setNegativeButton(AppLanguage.text("Cancel"),null).show());
+            erPatch(detail,PatchRecipe.EldenEffect.WATER_INTERACTION_OFF,"Water interaction (1.00)","Interação da água (1.00)");
+            erChoice(detail,er("Grass density","Densidade da grama"),er("Default","Padrão"),er("Reduced","Reduzida"),
+                grassLimit()==2048,on->prefs.edit().putInt("er_grass234",on?2048:EldenGrass.ORIGINAL).apply());
             note(detail,er("Reduced density may leave gaps in the grass.",
                            "A densidade reduzida pode deixar falhas na vegetação."));
         }
@@ -778,8 +770,55 @@ public class Launcher extends Activity {
         return EldenGrass.normalize(value);
     }
 
-    private void erPatch(LinearLayout group,PatchRecipe.EldenEffect patch,String pt) {
-        check(group,er(patch.label,pt),patch.preference,false);
+    // Both choices remain visible. The saved EBOOT preference has negative polarity:
+    // true means the patch disables the original effect, not that the effect is enabled.
+    private void erPatch(LinearLayout group,PatchRecipe.EldenEffect patch,String en,String pt) {
+        erChoice(group,er(en,pt),er("On","Ligado"),er("Off","Desligado"),
+            prefs.getBoolean(patch.preference,false),off->prefs.edit().putBoolean(patch.preference,off).apply());
+    }
+
+    private void erChoice(LinearLayout group,String title,String first,String second,
+                          boolean secondSelected,java.util.function.Consumer<Boolean> save) {
+        LinearLayout line=new LinearLayout(this);
+        line.setOrientation(LinearLayout.HORIZONTAL);
+        line.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        line.setPadding(0,dp(4),0,dp(4));
+        TextView label=new TextView(this);
+        label.setText(title);label.setTextSize(14);label.setTextColor(0xFFF4EFDF);
+        label.setPadding(0,0,dp(8),0);
+        line.addView(label,new LinearLayout.LayoutParams(0,-2,1));
+        Button[] choices=new Button[2];
+        boolean[] selected={secondSelected};
+        String[] labels={first,second};
+        Runnable refresh=()->{
+            for(int i=0;i<2;i++){
+                boolean active=(i==1)==selected[0];
+                Button button=choices[i];
+                button.setSelected(active);
+                button.setTextColor(active?0xFF10231C:0xFFE3DCCB);
+                GradientDrawable bg=new GradientDrawable();
+                bg.setCornerRadius(dp(9));
+                bg.setColor(active?accent:0xFF20332D);
+                bg.setStroke(dp(1),active?accent:0x66688B78);
+                button.setBackground(bg);
+            }
+        };
+        for(int i=0;i<2;i++){
+            final boolean value=i==1;
+            Button button=new Button(this,null,android.R.attr.borderlessButtonStyle);
+            choices[i]=button;
+            button.setText(labels[i]);button.setAllCaps(false);button.setTextSize(11);
+            button.setMinWidth(0);button.setMinimumWidth(0);
+            button.setPadding(dp(3),0,dp(3),0);
+            button.setContentDescription(title+": "+labels[i]);
+            button.setOnClickListener(v->{selected[0]=value;save.accept(value);refresh.run();});
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(69),dp(48));
+            lp.leftMargin=dp(4);line.addView(button,lp);
+        }
+        refresh.run();
+        group.addView(line,new LinearLayout.LayoutParams(-1,-2));
+        View separator=new View(this);separator.setBackgroundColor(0x22688B78);
+        group.addView(separator,new LinearLayout.LayoutParams(-1,dp(1)));
     }
 
     private void eldenAbout(LinearLayout about, String version) {
@@ -1485,7 +1524,7 @@ public class Launcher extends Activity {
                     switch (effect) {
                         case DOF: case BLOOM: case SSAO: case DECALS:
                         case DYNAMIC_SHADOWS: case MOTION_BLUR_OFF:
-                        case REFLECTION_FLAGS_OFF: case VOLUMETRIC_FLAGS_OFF: case WATER_INTERACTION_OFF:
+                        case REFLECTION_FLAGS_OFF: case WATER_INTERACTION_OFF:
                             if (prefs.getBoolean(effect.preference,false)) effects.add(effect);
                             break;
                         default: break;
