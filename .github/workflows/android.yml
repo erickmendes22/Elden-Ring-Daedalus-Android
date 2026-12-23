@@ -77,7 +77,8 @@ jobs:
           label='Elden Ring Daedalus'
           version=$(cat android/ELDEN_RING_VERSION)
           IFS=. read -r major minor patch <<< "$version"
-          code=$((111018 + 10000 * major + 100 * minor + patch))
+          code=$(cat android/ELDEN_RING_VERSION_CODE)
+          [[ "$code" =~ ^[0-9]+$ ]]
           artifact="Elden-Ring-Daedalus-$version"
           "$SDK/build-tools/35.0.1/apksigner" verify --verbose --print-certs "$apk" > dist/signature.txt
           "$SDK/build-tools/35.0.1/aapt2" dump badging "$apk" > dist/package.txt

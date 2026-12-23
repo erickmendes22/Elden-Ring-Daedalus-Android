@@ -20,9 +20,24 @@ assert 'VOLUMETRIC_FLAGS_OFF' not in a+recipe
 assert 'elden_patch_volumetric_flags_off' not in a+recipe
 assert '0x01d06613' not in recipe
 assert 'experimental)' not in a+recipe
-assert 'prefs.getBoolean(patch.preference,false),off->prefs.edit().putBoolean(patch.preference,off).apply()' in a
 assert 'er("On","Ligado"),er("Off","Desligado")' in a
-assert a.count('erPatch(')==9  # eight independent effect rows plus the helper definition
+assert a.count('erPatch(')==6  # exactly five visible groups plus helper
+assert 'for(PatchRecipe.EldenEffect patch:patches)e.putBoolean(patch.preference,off)' in a
+assert 'disabled==0?0:disabled==patches.length?1:-1' in a
+assert 'er("Grass density","Densidade da grama")' in a
+assert 'captureShaders' not in a and 'er_capture118' not in a
 overlay=(d.parents[3]/'gpu/shim/bbport_overlay_android.cpp').read_text()
-assert overlay.index('Section("Diagnostics")') < overlay.index('DrawerRow("Capture shaders"')
-print('PASS removed volumetric patch and compact effect rows; capture grouped with diagnostics')
+assert 'DrawerRow("Capture shaders"' not in overlay
+assert 'DrawerRow("Return to main menu"' in overlay
+assert 'runtime_mobile_action(3)' in overlay and 'runtime_mobile_action(1)' in overlay
+assert 'action==3 ? "returnToLauncher"' in (d.parents[3]/'src/probe.c').read_text()
+assert 'i.putExtra("return_launcher",true)' in b and '? Launcher.class : GameActivity.class' in b
+assert 'boolean needsSetup=!access || problem!=null;' in a
+assert 'setupPermission.setVisibility(access?View.GONE:View.VISIBLE)' in a
+assert 'setupGame.setVisibility(access?View.VISIBLE:View.GONE)' in a
+assert 'setupInstall=primaryButton(setupGame,er("Install PKG","Instalar PKG"),v->installPkg(0))' in a
+assert 'setupFolder=button(setupGame,er("Choose folder","Escolher pasta"),v->chooseGameFolder())' in a
+assert '"TURNIP ELDEN RING"' in a
+assert (d.parents[2]/'ELDEN_RING_VERSION').read_text().strip()=='0.1.1'
+assert int((d.parents[2]/'ELDEN_RING_VERSION_CODE').read_text())>111125
+print('PASS five grouped patches, grass, setup flow, return/exit, no capture UI, driver label and monotonic version')

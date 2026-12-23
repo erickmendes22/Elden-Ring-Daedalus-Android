@@ -93,7 +93,10 @@ public class Launcher extends Activity {
     private String coverPath;
     private android.graphics.Bitmap landscapeArt;
     private EditText pathEdit, extraEnv;
-    private boolean captureNext;
+    private ScrollView setupScroll;
+    private LinearLayout setupPermission, setupGame, mainNavigation;
+    private Button setupInstall, setupFolder;
+    private TextView setupProblem;
     private Button accessButton, playButton;
     private Button homeAccessButton;
     private RadioGroup resolution;
@@ -162,10 +165,7 @@ public class Launcher extends Activity {
         if(prefs.getInt("mobile_upscale",0)==5)prefs.edit().putInt("mobile_upscale",4).apply();
         if("fsr3".equals(iniGet("frame_gen")) || "dlss".equals(iniGet("frame_gen")))iniPut("frame_gen","off");
         if(savedInstanceState!=null)selectedPage=savedInstanceState.getInt("selected_page",0);
-        // Request before any game/storage action, once. A refusal keeps a manual retry button.
-        if(!Environment.isExternalStorageManager() && !prefs.getBoolean("storage_requested",false)) {
-            requestStorageAccess();
-        }
+        // The first-run screen explains access before opening Android's permission settings.
         buildViews();
         if(Environment.isExternalStorageManager())handle(getIntent());else refresh();
         if(savedInstanceState!=null){final int y=savedInstanceState.getInt("page_scroll",0);pageScroll.post(()->pageScroll.scrollTo(0,y));}
@@ -247,6 +247,7 @@ public class Launcher extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (isFinishing() || prefs==null || playButton==null) return;
         monitor.start(this,"Launcher",null);
         refresh(); // back from permissions
         if(pendingPkg>=0 && Environment.isExternalStorageManager()){int mode=pendingPkg;pendingPkg=-1;pkgInstaller.pick(mode);}
@@ -451,18 +452,11 @@ public class Launcher extends Activity {
             games.addView(library);
         }
         playButton = primaryButton(games, "Play", v -> play());
-        CheckBox captureShaders = new CheckBox(this);
-        captureShaders.setText(er("Capture shaders on next play", "Capturar shaders na próxima partida"));
-        captureShaders.setMinHeight(dp(48));
-        games.addView(captureShaders);
-        captureShaders.setOnCheckedChangeListener((v,on)->captureNext=on);
-        button(games, er("Export shaders (.zip)", "Exportar shaders (.zip)"), v -> LogExport.pickShaders(this));
-        note(games,LogExport.shaderStatus(this));
         check(games, er("Turbo mode (GPU)", "Modo Turbo (GPU)"), "er_gpu_turbo", false);
         note(games, er("Requests higher GPU clocks during play. May increase heat and battery use.",
                        "Solicita frequências mais altas da GPU durante o jogo. Pode aumentar o aquecimento e o consumo de bateria."));
         // The validated optimization suite is fixed in GameActivity, not a launcher setting.
-        button(games,"Choose game folder",v->{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),PICK_FOLDER);});
+        button(games,"Choose game folder",v->chooseGameFolder());
         {
             homeAccessButton = button(games, "Allow access to all files", v -> requestStorageAccess());
             homeFolderInfo = note(games, "");
@@ -486,10 +480,7 @@ public class Launcher extends Activity {
         folderText = text(folder, "", 15, false);
         folderInfo = note(folder, "");
         LinearLayout row = row(folder);
-        button(row, "Choose folder", v -> {
-            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
-            startActivityForResult(i, PICK_FOLDER);
-        });
+        button(row, "Choose folder", v -> chooseGameFolder());
         accessButton = button(row, "Allow access to all files", v -> requestStorageAccess());
         pathEdit = new EditText(this);
         pathEdit.setHint(AppLanguage.text("Game folder path"));
@@ -522,17 +513,16 @@ public class Launcher extends Activity {
             erChoice(options,er("Frame rate","Limite de FPS"),er("Default","Padrão"),"60 FPS",
                 prefs.getBoolean("elden_patch_60fps",true),on->prefs.edit().putBoolean("elden_patch_60fps",on).apply());
             note(options,er("Changes apply on the next game start.","Alterações aplicadas ao iniciar o jogo."));
-            LinearLayout effects=card(patches,er("IMAGE EFFECTS","EFEITOS DE IMAGEM"));
-            erPatch(effects,PatchRecipe.EldenEffect.DOF,"Depth of field","Profundidade de campo");
-            erPatch(effects,PatchRecipe.EldenEffect.BLOOM,"Bloom","Bloom");
-            erPatch(effects,PatchRecipe.EldenEffect.MOTION_BLUR_OFF,"Motion blur (1.00)","Motion blur (1.00)");
-            LinearLayout light=card(patches,er("LIGHTING & SURFACES","ILUMINAÇÃO E SUPERFÍCIES"));
-            erPatch(light,PatchRecipe.EldenEffect.SSAO,"Ambient occlusion (SSAO)","Oclusão de ambiente (SSAO)");
-            erPatch(light,PatchRecipe.EldenEffect.DYNAMIC_SHADOWS,"Dynamic object shadows","Sombras dinâmicas");
-            erPatch(light,PatchRecipe.EldenEffect.REFLECTION_FLAGS_OFF,"Optional reflections (1.00)","Reflexos opcionais (1.00)");
-            erPatch(light,PatchRecipe.EldenEffect.DECALS,"Decals","Marcas nas superfícies");
+            LinearLayout effects=card(patches,er("GRAPHICS PATCHES","PATCHES GRÁFICOS"));
+            erPatch(effects,"Depth of field / motion blur","Profundidade de campo / motion blur",
+                PatchRecipe.EldenEffect.DOF,PatchRecipe.EldenEffect.MOTION_BLUR_OFF);
+            erPatch(effects,"Bloom","Bloom",PatchRecipe.EldenEffect.BLOOM);
+            erPatch(effects,"Ambient occlusion / dynamic shadows","SSAO / sombras dinâmicas",
+                PatchRecipe.EldenEffect.SSAO,PatchRecipe.EldenEffect.DYNAMIC_SHADOWS);
+            erPatch(effects,"Decals","Marcas nas superfícies",PatchRecipe.EldenEffect.DECALS);
+            erPatch(effects,"Reflections / water interaction","Reflexos / interação da água",
+                PatchRecipe.EldenEffect.REFLECTION_FLAGS_OFF,PatchRecipe.EldenEffect.WATER_INTERACTION_OFF);
             LinearLayout detail=card(patches,er("WORLD DETAIL","DETALHES DO CENÁRIO"));
-            erPatch(detail,PatchRecipe.EldenEffect.WATER_INTERACTION_OFF,"Water interaction (1.00)","Interação da água (1.00)");
             erChoice(detail,er("Grass density","Densidade da grama"),er("Default","Padrão"),er("Reduced","Reduzida"),
                 grassLimit()==2048,on->prefs.edit().putInt("er_grass234",on?2048:EldenGrass.ORIGINAL).apply());
             note(detail,er("Reduced density may leave gaps in the grass.",
@@ -718,8 +708,33 @@ public class Launcher extends Activity {
         try { version=getPackageManager().getPackageInfo(getPackageName(),0).versionName; }
         catch (android.content.pm.PackageManager.NameNotFoundException ignored) {}
         eldenAbout(about,version);
+        setupScroll = new ScrollView(this);
+        setupScroll.setFillViewport(true);
+        LinearLayout setup = new LinearLayout(this);
+        setup.setOrientation(LinearLayout.VERTICAL);
+        setup.setGravity(android.view.Gravity.CENTER);
+        setup.setPadding(dp(28),dp(24),dp(28),dp(24));
+        setupScroll.addView(setup,new ScrollView.LayoutParams(-1,-2));
+        TextView setupTitle=text(setup,"ELDEN RING",29,true);
+        setupTitle.setTypeface(Typeface.create("serif",Typeface.BOLD));
+        setupTitle.setTextColor(accent);
+        setupTitle.setGravity(android.view.Gravity.CENTER);
+        TextView setupBrand=text(setup,"DAEDALUS",14,true);
+        setupBrand.setGravity(android.view.Gravity.CENTER);
+        setupBrand.setTextColor(muted);
+        setupPermission=card(setup,er("File permission","Permissão de arquivos"));
+        note(setupPermission,er("Allow file access to install or locate your game.",
+            "Permita o acesso aos arquivos para instalar ou localizar seu jogo."));
+        primaryButton(setupPermission,er("Grant permission","Conceder permissão"),v->requestStorageAccess());
+        setupGame=card(setup,er("Add game","Adicionar jogo"));
+        setupInstall=primaryButton(setupGame,er("Install PKG","Instalar PKG"),v->installPkg(0));
+        setupFolder=button(setupGame,er("Choose folder","Escolher pasta"),v->chooseGameFolder());
+        note(setupGame,er("Select how to add your game.","Selecione como deseja adicionar o jogo."));
+        setupProblem=note(setupGame,"");
+        shell.addView(setupScroll,new LinearLayout.LayoutParams(-1,0,1));
         shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout nav = new LinearLayout(this);
+        mainNavigation=nav;
         nav.setPadding(dp(8), dp(6), dp(8), dp(6));
         nav.setBackgroundColor(ring?0xFF091916:0xF5101511);
         String[] tabs = {"Home", "Patches", "Settings", "About"};
@@ -772,13 +787,25 @@ public class Launcher extends Activity {
 
     // Both choices remain visible. The saved EBOOT preference has negative polarity:
     // true means the patch disables the original effect, not that the effect is enabled.
-    private void erPatch(LinearLayout group,PatchRecipe.EldenEffect patch,String en,String pt) {
-        erChoice(group,er(en,pt),er("On","Ligado"),er("Off","Desligado"),
-            prefs.getBoolean(patch.preference,false),off->prefs.edit().putBoolean(patch.preference,off).apply());
+    private void erPatch(LinearLayout group,String en,String pt,PatchRecipe.EldenEffect... patches) {
+        int disabled=0;
+        for(PatchRecipe.EldenEffect patch:patches)
+            if(prefs.getBoolean(patch.preference,false)) disabled++;
+        // Mixed legacy choices remain untouched until the user selects one of the two buttons.
+        int selected=disabled==0?0:disabled==patches.length?1:-1;
+        erChoice(group,er(en,pt),er("On","Ligado"),er("Off","Desligado"),selected,off->{
+            SharedPreferences.Editor e=prefs.edit();
+            for(PatchRecipe.EldenEffect patch:patches)e.putBoolean(patch.preference,off);
+            e.apply();
+        });
     }
 
     private void erChoice(LinearLayout group,String title,String first,String second,
                           boolean secondSelected,java.util.function.Consumer<Boolean> save) {
+        erChoice(group,title,first,second,secondSelected?1:0,save);
+    }
+    private void erChoice(LinearLayout group,String title,String first,String second,
+                          int selectedChoice,java.util.function.Consumer<Boolean> save) {
         LinearLayout line=new LinearLayout(this);
         line.setOrientation(LinearLayout.HORIZONTAL);
         line.setGravity(android.view.Gravity.CENTER_VERTICAL);
@@ -788,11 +815,11 @@ public class Launcher extends Activity {
         label.setPadding(0,0,dp(8),0);
         line.addView(label,new LinearLayout.LayoutParams(0,-2,1));
         Button[] choices=new Button[2];
-        boolean[] selected={secondSelected};
+        int[] selected={selectedChoice};
         String[] labels={first,second};
         Runnable refresh=()->{
             for(int i=0;i<2;i++){
-                boolean active=(i==1)==selected[0];
+                boolean active=i==selected[0];
                 Button button=choices[i];
                 button.setSelected(active);
                 button.setTextColor(active?0xFF10231C:0xFFE3DCCB);
@@ -811,7 +838,7 @@ public class Launcher extends Activity {
             button.setMinWidth(0);button.setMinimumWidth(0);
             button.setPadding(dp(3),0,dp(3),0);
             button.setContentDescription(title+": "+labels[i]);
-            button.setOnClickListener(v->{selected[0]=value;save.accept(value);refresh.run();});
+            button.setOnClickListener(v->{selected[0]=value?1:0;save.accept(value);refresh.run();});
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(69),dp(48));
             lp.leftMargin=dp(4);line.addView(button,lp);
         }
@@ -935,12 +962,17 @@ public class Launcher extends Activity {
         }
     }
 
+    private void chooseGameFolder() {
+        if (busy || pkgInstaller.busy()) return;
+        if (!Environment.isExternalStorageManager()) {requestStorageAccess();return;}
+        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),PICK_FOLDER);
+    }
     private void installPkg(boolean update) { installPkg(update?1:0); }
     private void installPkg(int mode) {
         if(busy||pkgInstaller.busy())return;
         if(!Environment.isExternalStorageManager()){
             pendingPkg=mode;
-            startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,Uri.parse("package:"+getPackageName())));
+            requestStorageAccess();
             return;
         }
         pkgInstaller.pick(mode);
@@ -1151,6 +1183,21 @@ public class Launcher extends Activity {
             homeFolderInfo.setText(problem == null ? details : AppLanguage.text(problem));
         }
         playButton.setEnabled(problem == null && !busy);
+        if (setupScroll!=null) {
+            // Existing installations bypass setup. A revoked permission or invalid
+            // installation keeps the recovery choices accessible without clearing preferences.
+            boolean needsSetup=!access || problem!=null;
+            setupScroll.setVisibility(needsSetup?View.VISIBLE:View.GONE);
+            pageScroll.setVisibility(needsSetup?View.GONE:View.VISIBLE);
+            mainNavigation.setVisibility(needsSetup?View.GONE:View.VISIBLE);
+            setupPermission.setVisibility(access?View.GONE:View.VISIBLE);
+            setupGame.setVisibility(access?View.VISIBLE:View.GONE);
+            setupFolder.setEnabled(!busy && !pkgInstaller.busy());
+            setupInstall.setEnabled(!busy && !pkgInstaller.busy());
+            setupProblem.setText(access && problem!=null && !dir.isEmpty() && !busy
+                ? AppLanguage.text(problem) : "");
+            setupProblem.setVisibility(setupProblem.length()>0?View.VISIBLE:View.GONE);
+        }
     }
 
     private void status(String s) {
@@ -1613,6 +1660,7 @@ public class Launcher extends Activity {
                     pkg = new File(driversDir(),bundled);
                     JSONObject meta = packageMeta(pkg);
                     if (meta == null || !version.equals(meta.optString("packageVersion")) ||
+                            !"TURNIP ELDEN RING".equals(meta.optString("name")) ||
                             !"libvulkan_freedreno.so".equals(packageLibrary(pkg))) {
                         try (InputStream in = getAssets().open("drivers/" + bundled + ".zip")) {
                             if (!bundled.equals(unpackDriver(in,bundled,true))) throw new IOException(bundled);
@@ -1665,7 +1713,6 @@ public class Launcher extends Activity {
         if (pad != null) iniPut("touch_pad", (String) pad.getTag());
         if (report.length() > 0) status(report.toString());
         Intent i = new Intent(this, GameActivity.class);
-        i.putExtra("er_capture118",captureNext);
         startActivity(i);
         finish();
     }
@@ -1734,7 +1781,7 @@ public class Launcher extends Activity {
         boolean kgsl = new File("/dev/kgsl-3d0").exists();
         boolean turnip = hasBundledTurnip();
         List<String[]> options = new ArrayList<>();
-        options.add(new String[]{"er22","Turnip Elden Ring"});
+        options.add(new String[]{"er22","TURNIP ELDEN RING"});
         File[] installed = driversDir().listFiles(File::isDirectory);
         if (installed != null) {
             java.util.Arrays.sort(installed);

@@ -60,6 +60,17 @@ public class GameActivity extends SDLActivity {
     private final List<String> bootArgs = new ArrayList<>();
 
     public void exportLogToFolder() { runOnUiThread(()->LogExport.pick(this)); }
+    public void returnToLauncher() {
+        runOnUiThread(()->{
+            releaseGpuTurbo();
+            monitor.stop();
+            Intent i=new Intent(this,Restart.class);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            i.putExtra("pid",Process.myPid());
+            i.putExtra("return_launcher",true);
+            startActivity(i);
+        });
+    }
     public void quitGame() { runOnUiThread(()->{ releaseGpuTurbo(); finishAndRemoveTask(); new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(()->android.os.Process.killProcess(android.os.Process.myPid()),200); }); }
     @Override protected void onActivityResult(int request,int result,Intent data) {
         if (!LogExport.result(this,request,result,data)) super.onActivityResult(request,result,data);
@@ -370,7 +381,8 @@ public class GameActivity extends SDLActivity {
                     }
                 }
             }
-            Intent i = new Intent(this, GameActivity.class);
+            Intent i = new Intent(this, getIntent().getBooleanExtra("return_launcher",false)
+                ? Launcher.class : GameActivity.class);
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
             startActivity(i);
             finish();

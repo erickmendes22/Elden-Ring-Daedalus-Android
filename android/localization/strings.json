@@ -5144,5 +5144,19 @@
   },
   "Export Elden Ring log...": {
     "pt": "Exportar log de Elden Ring..."
+  },
+  "Return to main menu": {
+    "pt": "Voltar ao menu principal",
+    "es": "Volver al menú principal",
+    "fr": "Retour au menu principal",
+    "de": "Zurück zum Hauptmenü",
+    "it": "Torna al menu principale"
+  },
+  "Return to main menu?": {
+    "pt": "Voltar ao menu principal?",
+    "es": "¿Volver al menú principal?",
+    "fr": "Retour au menu principal ?",
+    "de": "Zum Hauptmenü zurückkehren?",
+    "it": "Tornare al menu principale?"
   }
 }

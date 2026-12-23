@@ -353,10 +353,10 @@ void AndroidMenu(float base_scale, float frame_ms, bool& keep_open) {
         if(s.elden_ring) {
             Section("Diagnostics");
             if(DrawerRow("Export log",Glyph::Log))runtime_mobile_action(0);
-            if(DrawerRow("Capture shaders",Glyph::Capture) && Vulkan::FrameCapture::Request())keep_open=false;
         }
         ImGui::EndChild();ImGui::Separator();
         if(s.elden_ring) {
+            if(DrawerRow("Return to main menu",Glyph::Exit))ImGui::OpenPopup("##return_launcher");
             if(DrawerRow("Exit game",Glyph::Exit))ImGui::OpenPopup("##exit_game");
         } else {
             const float half=(ImGui::GetContentRegionAvail().x-ImGui::GetStyle().ItemSpacing.x)*.5f;
@@ -368,6 +368,13 @@ void AndroidMenu(float base_scale, float frame_ms, bool& keep_open) {
         }
         ImGui::SetNextWindowPos({viewport->WorkPos.x+left+width*.5f,
                                  viewport->WorkPos.y+viewport->WorkSize.y*.5f},ImGuiCond_Always,{.5f,.5f});
+        if(ImGui::BeginPopupModal("##return_launcher",nullptr,ImGuiWindowFlags_NoTitleBar|ImGuiWindowFlags_AlwaysAutoResize)) {
+            ImGui::TextUnformatted(BbLocale::Text("Return to main menu?"));
+            if(ImGui::Button(BbLocale::Text("Return to main menu"))){BbSettings::Save();runtime_mobile_action(3);ImGui::CloseCurrentPopup();}
+            ImGui::SameLine();
+            if(ImGui::Button(BbLocale::Text("Cancel")))ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
         if(ImGui::BeginPopupModal("##exit_game",nullptr,ImGuiWindowFlags_NoTitleBar|ImGuiWindowFlags_AlwaysAutoResize)) {
             ImGui::TextUnformatted(BbLocale::Text("Exit game?"));
             if(ImGui::Button(BbLocale::Text("Exit game"))){BbSettings::Save();runtime_mobile_action(1);ImGui::CloseCurrentPopup();}

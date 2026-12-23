@@ -170,7 +170,19 @@ if [ "$ELDEN_RING" = 1 ]; then
     mkdir -p "$ASSETS/drivers"
     unzip -tq "$ER22/driver.zip"
     unzip -p "$ER22/driver.zip" meta.json | python3 -c 'import json,sys; assert json.load(sys.stdin)["packageVersion"]=="ER23"'
-    cp "$ER22/driver.zip" "$ASSETS/drivers/Turnip_V41_Elden_Ring_ER23.zip"
+    # Preserve the pinned ER23 binary and version; only normalize the public driver label.
+    python3 - "$ER22/driver.zip" "$ASSETS/drivers/Turnip_V41_Elden_Ring_ER23.zip" <<'PY_DRIVER_NAME'
+import json, sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as src, zipfile.ZipFile(sys.argv[2], 'w') as dst:
+    for entry in src.infolist():
+        data = src.read(entry.filename)
+        if entry.filename == 'meta.json':
+            meta = json.loads(data)
+            assert meta['packageVersion'] == 'ER23'
+            meta['name'] = 'TURNIP ELDEN RING'
+            data = (json.dumps(meta, indent=2) + '\n').encode()
+        dst.writestr(entry, data)
+PY_DRIVER_NAME
 else
     bash "$HERE/fetch_gen8_driver.sh" "$ASSETS"
 fi

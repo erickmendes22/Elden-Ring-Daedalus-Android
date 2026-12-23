@@ -1326,7 +1326,7 @@ void runtime_mobile_action(int action) {
     jobject activity=(jobject)SDL_GetAndroidActivity();
     if (env && activity) {
         jclass cls=(*env)->GetObjectClass(env,activity);
-        jmethodID method=cls ? (*env)->GetMethodID(env,cls,action==2 ? "gameStarted" : action==1 ? "quitGame" : "exportLogToFolder","()V") : NULL;
+        jmethodID method=cls ? (*env)->GetMethodID(env,cls,action==3 ? "returnToLauncher" : action==2 ? "gameStarted" : action==1 ? "quitGame" : "exportLogToFolder","()V") : NULL;
         if (method) (*env)->CallVoidMethod(env,activity,method);
         if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
     }

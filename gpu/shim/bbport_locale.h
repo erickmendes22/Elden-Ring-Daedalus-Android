@@ -394,6 +394,8 @@ inline const char* Text(const char* english) {
         {"Restore saves","Restaurar saves","Restaurar partidas","Restaurer les sauvegardes","Spielstände wiederherstellen","Ripristina salvataggi","Восстановить сохранения","セーブを復元","저장 데이터 복원","恢复存档","Kayıtları geri yükle","Przywróć zapisy"},
         {"Resume","Retomar jogo","Reanudar juego","Reprendre le jeu","Spiel fortsetzen","Riprendi gioco","Продолжить игру","ゲームに戻る","게임 재개","继续游戏","Oyuna devam et","Wznów grę"},
         {"Resume game","Retomar jogo","Reanudar juego","Reprendre le jeu","Spiel fortsetzen","Riprendi gioco","Продолжить игру","ゲームに戻る","게임 재개","继续游戏","Oyuna devam et","Wznów grę"},
+        {"Return to main menu","Voltar ao menu principal","Volver al menú principal","Retour au menu principal","Zurück zum Hauptmenü","Torna al menu principale","Return to main menu","Return to main menu","Return to main menu","Return to main menu","Return to main menu","Return to main menu"},
+        {"Return to main menu?","Voltar ao menu principal?","¿Volver al menú principal?","Retour au menu principal ?","Zum Hauptmenü zurückkehren?","Tornare al menu principale?","Return to main menu?","Return to main menu?","Return to main menu?","Return to main menu?","Return to main menu?","Return to main menu?"},
         {"Right","Direita","Derecha","Droite","Rechts","Destra","Справа","右","오른쪽","右","Sağ","Prawo"},
         {"SAVES","Salvamentos","Partidas","Sauvegardes","Spielstände","Salvataggi","Сохранения","セーブ","저장 데이터","存档","Kayıtlar","Zapisy"},
         {"SHADOWS","SOMBRAS","SOMBRAS","OMBRES","SCHATTEN","OMBRE","ТЕНИ","影","그림자","阴影","GÖLGELER","CIENIE"},
