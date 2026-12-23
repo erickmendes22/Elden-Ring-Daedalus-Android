@@ -366,8 +366,9 @@ void AndroidMenu(float base_scale, float frame_ms, bool& keep_open) {
             if(ImGui::Button(BbLocale::Text("Exit game"),{half,0})){BbSettings::Save();runtime_mobile_action(1);}
             ImGui::PopStyleColor();
         }
-        ImGui::SetNextWindowPos({viewport->WorkPos.x+left+width*.5f,
-                                 viewport->WorkPos.y+viewport->WorkSize.y*.5f},ImGuiCond_Always,{.5f,.5f});
+        const ImVec2 confirm_center{viewport->WorkPos.x+left+width*.5f,
+                                    viewport->WorkPos.y+viewport->WorkSize.y*.5f};
+        ImGui::SetNextWindowPos(confirm_center,ImGuiCond_Always,{.5f,.5f});
         if(ImGui::BeginPopupModal("##return_launcher",nullptr,ImGuiWindowFlags_NoTitleBar|ImGuiWindowFlags_AlwaysAutoResize)) {
             ImGui::TextUnformatted(BbLocale::Text("Return to main menu?"));
             if(ImGui::Button(BbLocale::Text("Return to main menu"))){BbSettings::Save();runtime_mobile_action(3);ImGui::CloseCurrentPopup();}
@@ -375,6 +376,8 @@ void AndroidMenu(float base_scale, float frame_ms, bool& keep_open) {
             if(ImGui::Button(BbLocale::Text("Cancel")))ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
         }
+        // BeginPopupModal consumes pending window data even when the first popup is closed.
+        ImGui::SetNextWindowPos(confirm_center,ImGuiCond_Always,{.5f,.5f});
         if(ImGui::BeginPopupModal("##exit_game",nullptr,ImGuiWindowFlags_NoTitleBar|ImGuiWindowFlags_AlwaysAutoResize)) {
             ImGui::TextUnformatted(BbLocale::Text("Exit game?"));
             if(ImGui::Button(BbLocale::Text("Exit game"))){BbSettings::Save();runtime_mobile_action(1);ImGui::CloseCurrentPopup();}
@@ -403,6 +406,14 @@ TouchAction AndroidTouch(const SDL_Event& event, bool open) {
     constexpr float EdgeZone = 0.06f;   // of the screen width
     constexpr float SwipeLength = 0.05f;
     constexpr float TapSlop = 0.02f;
+    // A modal can extend beyond the drawer (e.g. translated labels on a narrow
+    // screen). SDL's touch-generated mouse events must reach its buttons
+    // without an outside tap closing the entire overlay before mouse-up.
+    if (open && ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
+        edge_tracking = down_inside = down_outside = false;
+        pending_scroll.store(0.f);
+        return TouchAction::None;
+    }
     if (!open) {
         down_inside = down_outside = false;
         pending_scroll.store(0.f);

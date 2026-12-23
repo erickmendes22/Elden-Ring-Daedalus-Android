@@ -119,6 +119,39 @@ int main(){
             BbOverlay::AndroidTouch(finger(SDL_EVENT_FINGER_UP,x,.41f),true);
         }
     }
+    // With a modal open, a touch outside the drawer must reach ImGui's
+    // mouse-up path rather than dismissing the drawer. A popup may be wider
+    // than it, especially with translated labels or high display density.
+    for(const char* popup:{"##exit_game","##return_launcher"}) {
+        io.DisplaySize={1920,1080};
+        bool open=true;
+        ImGui::NewFrame();
+        BbOverlay::AndroidMenu(1,19.f,open);
+        ImGui::Begin("##modal-route-test");
+        ImGui::OpenPopup(popup);
+        if(ImGui::BeginPopupModal(popup)) {
+            ImGui::TextUnformatted("Confirmation");
+            ImGui::EndPopup();
+        }
+        ImGui::End();
+        ImGui::Render();
+        assert(ImGui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopupId|ImGuiPopupFlags_AnyPopupLevel));
+        using A=BbOverlay::TouchAction;
+        assert(BbOverlay::AndroidTouch(finger(SDL_EVENT_FINGER_DOWN,.65f,.5f),true)==A::None);
+        assert(BbOverlay::AndroidTouch(finger(SDL_EVENT_FINGER_UP,.65f,.5f),true)==A::None);
+        // Explicitly close this test modal, then verify ordinary outside taps.
+        ImGui::NewFrame();
+        ImGui::Begin("##modal-route-test");
+        if(ImGui::BeginPopupModal(popup)) {
+            ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
+        ImGui::End();
+        ImGui::Render();
+        assert(!ImGui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopupId|ImGuiPopupFlags_AnyPopupLevel));
+        assert(BbOverlay::AndroidTouch(finger(SDL_EVENT_FINGER_DOWN,.9f,.4f),true)==A::None);
+        assert(BbOverlay::AndroidTouch(finger(SDL_EVENT_FINGER_UP,.9f,.4f),true)==A::Close);
+    }
     ImGui::GetStyle().FontScaleMain=1.f;
     // Replay the editor through the Android finger path, including first/second
     // finger release, invalid drops, cancellation and a settings round trip.

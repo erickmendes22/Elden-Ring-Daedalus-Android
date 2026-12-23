@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build:
-    if: ${{ github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'ER163 HOTFIX:') }}
+    if: ${{ github.event_name != 'push' || (!startsWith(github.event.head_commit.message, 'ER163 HOTFIX:') && !startsWith(github.event.head_commit.message, 'ER164 HOTFIX:')) }}
     concurrency:
       group: android-${{ github.ref }}
       cancel-in-progress: false
@@ -174,9 +174,93 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  # A native menu change: reuse the ER163 signed APK and rebuild only its renderer.
+  exit-menu-hotfix:
+    if: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ER164 HOTFIX:') }}
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      WORK: ${{ github.workspace }}/.android-work
+      ELDEN_RING: '1'
+      CMAKE_BUILD_PARALLEL_LEVEL: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Install native packaging tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ninja-build python3-venv bison flex pkg-config curl zip binutils glslang-tools mesa-vulkan-drivers vulkan-validationlayers libvulkan1 libvulkan-dev ripgrep spirv-tools
+          sdkmanager 'ndk;30.0.16248370' 'build-tools;35.0.1' 'platforms;android-35'
+          echo "NDK=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
+          echo "SDK=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "KEYSTORE=$RUNNER_TEMP/elden-release.p12" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: .android-work
+          key: android-native-v1-${{ runner.os }}-${{ hashFiles('android/scripts/build_all.sh', 'android/scripts/port-arm64/**', '.gitmodules') }}
+          restore-keys: |
+            android-native-v1-${{ runner.os }}-
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51223963926
+          name: Elden-Ring-Daedalus-0.1.1-corrigido
+          path: hotfix-base
+      - name: Prepare private Android signing key
+        env:
+          SIGNING_P12: ${{ secrets.ELDEN_KEYSTORE_BASE64 }}
+          SIGNING_PASSWORD: ${{ secrets.ELDEN_KEYSTORE_PASSWORD }}
+        run: |
+          set -eu
+          umask 077
+          test -n "$SIGNING_P12" && test -n "$SIGNING_PASSWORD"
+          printf '%s' "$SIGNING_P12" | base64 --decode > "$KEYSTORE"
+          printf '%s' "$SIGNING_PASSWORD" > "$RUNNER_TEMP/elden-signing-password"
+          echo "KEYSTORE_PASS=file:$RUNNER_TEMP/elden-signing-password" >> "$GITHUB_ENV"
+          keytool -exportcert -keystore "$KEYSTORE" -storepass:env SIGNING_PASSWORD -alias androiddebugkey | sha256sum | grep -q '^dee7320b7a2dcb0cba5048736456efbd9076f2f369a4d7bce91c3f94eaf318b1 '
+      - name: Reuse pinned dependencies and rebuild renderer
+        run: |
+          set -euo pipefail
+          if [[ -f "$WORK/done/deps" && -f "$WORK/done/fex" && -f "$WORK/done/adrenotools" ]]; then
+            git submodule update -q --init --depth 1
+            DEPS="$WORK/deps" bash android/scripts/port-arm64/build_spirv_tools_android.sh
+            export BB_ELDEN_SPIRV_TOOLS=ON
+            DEPS="$WORK/deps" OUT="$WORK/build" FEX_SOURCE_DIR="$WORK/fex" FEX_BUILD_DIR="$WORK/fex-android" \
+              ADRENOTOOLS_SOURCE_DIR="$WORK/libadrenotools" ADRENOTOOLS_BUILD_DIR="$WORK/adrenotools-android" \
+              bash android/scripts/port-arm64/build_gpu_android.sh bbgpu
+          else
+            # An expired cache must not block a source build. Only its renderer is used.
+            bash android/scripts/build_all.sh
+          fi
+      - name: Verify touch routing and existing menu controls
+        run: |
+          g++ -std=c++20 -O0 -Igpu/third_party/imgui -I"$WORK/deps/src/sdl3/include" -Igpu/shim -Igpu/shadps4 \
+            tests/test_android_touch_menu.cpp gpu/shim/bbport_touchpad.cpp gpu/shim/bbport_overlay_android.cpp gpu/shim/bbport_settings.cpp \
+            gpu/third_party/imgui/{imgui,imgui_draw,imgui_widgets,imgui_tables}.cpp -o "$RUNNER_TEMP/touch-menu-test"
+          BB_CONFIG="$RUNNER_TEMP/touch-test.ini" "$RUNNER_TEMP/touch-menu-test"
+          python3 tests/test_elden_fixed160.py
+      - name: Package only corrected renderer into ER163 APK
+        run: bash android/scripts/g2/game_app/hotfix_exit.sh hotfix-base/Elden-Ring-Daedalus-0.1.1-corrigido.apk "$WORK/build/libbbgpu.so" dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Elden-Ring-Daedalus-0.1.1-saida-corrigida
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+
   # Keep host checks independent of signing, APK upload and the next build.
   validation:
-    if: ${{ github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'ER163 HOTFIX:') }}
+    if: ${{ github.event_name != 'push' || (!startsWith(github.event.head_commit.message, 'ER163 HOTFIX:') && !startsWith(github.event.head_commit.message, 'ER164 HOTFIX:')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
