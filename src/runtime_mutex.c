@@ -8,7 +8,7 @@
 #include <errno.h>
 #include <time.h>
 typedef struct { int type; } GuestAttr;
-typedef struct { pthread_mutex_t native; } GuestMutex;
+typedef struct { _Alignas(64) pthread_mutex_t native; } GuestMutex;
 static size_t created;
 static int32_t translate_mutex_error(int e);
 static inline int32_t orbis_error(int e) {
@@ -51,8 +51,10 @@ static ABI int32_t mutex_init(GuestMutex **out, GuestAttr **attr, const char *na
     if (!out || (attr && !*attr)) return orbis_error(EINVAL);
     int type = attr ? (*attr)->type : 1;
     if (type < 1 || type > 4) return orbis_error(EINVAL);
-    GuestMutex *mutex = malloc(sizeof(*mutex));
-    if (!mutex) return orbis_error(ENOMEM);
+    // Separate unrelated guest mutexes on different cache lines.
+    void *storage = NULL;
+    if (posix_memalign(&storage, _Alignof(GuestMutex), sizeof(GuestMutex))) return orbis_error(ENOMEM);
+    GuestMutex *mutex = storage;
     pthread_mutexattr_t native_attr;
     int e = pthread_mutexattr_init(&native_attr);
     if (e) { free(mutex); return orbis_error(e); }

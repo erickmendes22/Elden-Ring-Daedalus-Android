@@ -189,10 +189,9 @@ static ABI int32_t thread_get_id(void) {
 }
 int runtime_thread_priority(void) {
     GuestThread *t=runtime_thread_current();
-    pthread_mutex_lock(&lock);
-    const int priority=t->attr.prio;
-    pthread_mutex_unlock(&lock);
-    return priority;
+    // A waiter needs one priority snapshot, not the thread registry.
+    // Writers still serialize compound scheduling changes with lock.
+    return __atomic_load_n(&t->attr.prio,__ATOMIC_ACQUIRE);
 }
 static ABI int32_t *guest_error(void) { return &guest_errno; }
 int32_t *runtime_errno(void) { return &guest_errno; }
@@ -458,7 +457,7 @@ static ABI int32_t thread_get_prio(GuestThread *t,int *prio) {
 static ABI int32_t thread_set_prio(GuestThread *t,int prio) {
     if (!find_thread(t)) return ERR(3);
     pthread_mutex_lock(&lock);
-    t->attr.prio=prio;
+    __atomic_store_n(&t->attr.prio,prio,__ATOMIC_RELEASE);
     pthread_mutex_unlock(&lock);
     apply_priority(t);
     return 0;
@@ -482,7 +481,7 @@ static ABI int32_t thread_set_sched(GuestThread *t,int policy,const int *prio) {
     const int32_t result=t->finished ? ERR(3) : 0;
     if (!result) {
         t->attr.policy=policy;
-        t->attr.prio=*prio;
+        __atomic_store_n(&t->attr.prio,*prio,__ATOMIC_RELEASE);
     }
     pthread_mutex_unlock(&lock);
     if (!result) apply_priority(t);

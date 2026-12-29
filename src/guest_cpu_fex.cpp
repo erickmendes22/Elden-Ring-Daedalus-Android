@@ -11,10 +11,12 @@
 // (a nested call from inside a host function).
 #include "guest_cpu.h"
 #include "guest_host_registry.h"
+#include "er_sync174.h"
 #include "guest_callret_stack.h"
 extern "C" {
 void runtime_report(void);
 int runtime_mutex_register_args(const void*);
+int runtime_rwlock_register_args(const void*);
 int runtime_sema_register_args(const void*);
 int runtime_clock_register_args(const void*);
 int runtime_kernel_constant(const void*, uint32_t*);
@@ -267,6 +269,7 @@ struct HostThread {
   FEXCore::Core::CpuStateFrame* hle_frame = nullptr; // inside a host function the guest called
   uint32_t hle_id = 0;
   bool hle_replaced = false;                    // guest_context_set during that call
+  ErSync174::Counters sync_counts;
 };
 thread_local HostThread t_host;
 
@@ -301,9 +304,13 @@ public:
     const bool saved_replaced = t.hle_replaced;
     t.hle_frame = frame; t.hle_id = static_cast<uint32_t>(id); t.hle_replaced = false;
     if (direct_layout && f->abi != GUEST_ABI_MS) {
-      if (f->register_args)
+      if (f->register_args) {
+        auto& counts=t.sync_counts;
+        const unsigned kind=f->sync_kind;
+        const auto tick=kind ? counts.begin(kind) : 0;
         bb_call_sysv_regs(f->fn, &st.gregs[0], &st.xmm.sse.data[0], out);
-      else
+        if (tick) counts.finish(kind,tick);
+      } else
         bb_call_sysv_direct(f->fn, &st.gregs[0], &st.xmm.sse.data[0], out);
     } else {
       uint64_t x[8], d[8], stack[8];
@@ -601,9 +608,11 @@ int guest_cpu_init(void) {
 
 uintptr_t guest_host_function(const void* fn, const char* name, GuestAbi abi) {
   if (!fn) return 0;
+  const auto kind = runtime_mutex_register_args(fn) ? ErSync174::MutexCond :
+                    runtime_sema_register_args(fn) ? ErSync174::SemaphoreEvent :
+                    runtime_rwlock_register_args(fn) ? ErSync174::RwLock : ErSync174::Other;
   const auto* f = g_functions.Register(fn, name, abi, [fn,abi](uint32_t id) { return AllocateVeneer(id,fn,abi); },
-      abi == GUEST_ABI_SYSV && (runtime_mutex_register_args(fn) || runtime_sema_register_args(fn) ||
-                                 runtime_clock_register_args(fn)));
+      abi == GUEST_ABI_SYSV && (kind != ErSync174::Other || runtime_clock_register_args(fn)), kind);
   if (!f) Fatal("host function registry full or allocation failed");
   return f->veneer;
 }
