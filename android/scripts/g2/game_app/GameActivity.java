@@ -273,7 +273,11 @@ public class GameActivity extends SDLActivity {
                 boolean paced134 = true;
                 boolean overlap157 = baseGame && directCopy && paced134;
                 Os.setenv("BB_ER_OVERLAP157",overlap157?"1":"0",true);
-                boolean feed169 = overlap157 && getIntent().getBooleanExtra("er_feed169", true);
+                boolean sync171 = baseGame && getIntent().getBooleanExtra("er_sync171", true);
+                Os.setenv("BB_ER_SYNC171",sync171?"1":"0",true);
+                Os.setenv("BB_ER_SYNC_STATS171",baseGame && diagnostics?"1":"0",true);
+                LogExport.note(this,"ER172 sync="+sync171+"\n");
+                boolean feed169 = overlap157 && getIntent().getBooleanExtra("er_feed169", false);
                 Os.setenv("BB_ER_FEED169",feed169?"1":"0",true);
                 LogExport.note(this,"ER169 adaptive="+feed169+"\n");
                 boolean feed168 = feed169 || (overlap157 && getIntent().getBooleanExtra("er_feed168", false));
