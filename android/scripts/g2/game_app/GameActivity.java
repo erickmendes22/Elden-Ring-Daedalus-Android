@@ -273,6 +273,18 @@ public class GameActivity extends SDLActivity {
                 boolean paced134 = true;
                 boolean overlap157 = baseGame && directCopy && paced134;
                 Os.setenv("BB_ER_OVERLAP157",overlap157?"1":"0",true);
+                boolean feed169 = overlap157 && getIntent().getBooleanExtra("er_feed169", true);
+                Os.setenv("BB_ER_FEED169",feed169?"1":"0",true);
+                LogExport.note(this,"ER169 adaptive="+feed169+"\n");
+                boolean feed168 = feed169 || (overlap157 && getIntent().getBooleanExtra("er_feed168", false));
+                Os.setenv("BB_ER_FEED168",feed168?"1":"0",true);
+                LogExport.note(this,"ER168 adaptive="+feed168+"\n");
+                boolean feed167 = feed168 || (overlap157 && getIntent().getBooleanExtra("er_feed167", false));
+                Os.setenv("BB_ER_FEED167",feed167?"1":"0",true);
+                LogExport.note(this,"ER167 feed="+feed167+"\n");
+                boolean lead166 = feed167 || (overlap157 && getIntent().getBooleanExtra("er_lead166", false));
+                Os.setenv("BB_ER_LEAD166",lead166?"1":"0",true);
+                LogExport.note(this,"ER166 lead="+lead166+"\n");
                 LogExport.note(this,"ER159 drain overlap="+overlap157+"\n");
                 boolean split134 = false; // Superseded experimental policy, not part of this APK.
                 boolean scoped134 = false; // Superseded experimental policy, not part of this APK.

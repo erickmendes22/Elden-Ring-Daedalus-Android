@@ -1,11 +1,96 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include <cstdint>
+#include <algorithm>
 namespace EldenFeed131 {
+struct History168 {
+    // Arm the optional fallback only after a successful geometry handoff.
+    // A permanently blocked queue then incurs no extra timeline queries.
+    unsigned recent{};
+    unsigned misses{}, delayed{};
+    void Second169(bool attempted, bool success) noexcept {
+        if (!attempted) return;
+        if (delayed) { --delayed; return; }
+        if (success) misses = 0;
+        else if (++misses >= 5) { misses = 0; delayed = 16; }
+    }
+    bool Eligible() const noexcept { return recent != 0; }
+    void Complete(bool delivered) noexcept {
+        if (delivered) recent = 4;
+        else if (recent) --recent;
+    }
+    static bool Compact(unsigned previous) noexcept {
+        return previous >= 752 && previous <= 816;
+    }
+};
 struct Window {
+    bool compact168{};
+    unsigned leadMin{96}, middleMin{}, tailMin{};
+    void Scale169(unsigned previous) noexcept {
+        // Bound the hint before arithmetic. Never postpone a legacy trigger.
+        if (!previous) return;
+        const unsigned n = std::min(previous, 1024u);
+        leadMin = n < 744 ? std::max(n * 21 / 200, 48u) : 96u;
+        middleMin = std::clamp(n / 2, 192u, 448u);
+        tailMin = std::clamp(n * 7 / 8, 384u, 800u);
+    }
     unsigned packets{}, next{64}, last{}, sent{}, geometry{};
     bool open_used{};
     unsigned last_geometry{};
+    // One leading batch before the regular copy boundary. Keep an ordinary
+    // feed slot available and never extend the pending/rescue budgets.
+    bool lead166{};
+    bool Lead166(bool draining, std::uint64_t pending, bool submitted, bool rescue) const noexcept {
+        return !draining && !lead166 && !open_used && sent + 1 < limit &&
+               submitted && pending <= 2 && (pending < 2 || (rescue && extra_sent < extra_limit)) &&
+               geometry >= leadMin && geometry < 256 && geometry - last_geometry >= leadMin &&
+               packets - last >= 96;
+    }
+    void SentLead166(unsigned pending) noexcept {
+        Sent(false,pending);
+        lead166 = true;
+    }
+    // Move the regular copy publication forward, but still require a substantial
+    // prefix. Preserve the natural 3 -> 5 MRT transition for the last batch.
+    bool Middle166(bool draining, std::uint64_t left, std::uint64_t pending,
+                   bool submitted, bool rescue) const noexcept {
+        return !open_used && sent < limit && geometry >= (middleMin ? middleMin : (compact168 ? 384u : 448u)) &&
+               geometry - last_geometry >= 192 && packets - last >= 192 &&
+               (!draining || left >= 128) && submitted && pending <= 2 &&
+               (pending < 2 || (rescue && extra_sent < extra_limit));
+    }
+    static bool Dispatch167(std::uint64_t hash, unsigned x, unsigned y, unsigned z) noexcept {
+        return z == 1 && ((hash == 0x23a45031ULL && x == 112 && y == 63) ||
+                          (hash == 0xc066f397ULL && x == 80 && y == 45));
+    }
+    unsigned tailProbes169{};
+    bool lateChecked169{}, delay169{}, secondSent169{};
+    bool Dispatch169(bool adaptive, std::uint64_t hash, unsigned x, unsigned y, unsigned z) noexcept {
+        if (!adaptive || !delay169) return Dispatch167(hash, x, y, z);
+        // Two nearby dispatches are only five commands apart in both captures.
+        // Prefer one immediate opportunity and one after more recording progress.
+        if (tailProbes169 >= 2) return false;
+        if (Dispatch167(hash, x, y, z)) return tailProbes169 == 0;
+        if (lateChecked169 || hash != 0xc7b60a5aULL ||
+            x != 40 || y != 23 || z != 1) return false;
+        lateChecked169 = true;
+        return true;
+    }
+    // Only a fully closed compute boundary can replace a missed MRT handoff.
+    bool Tail167(bool draining, std::uint64_t left, std::uint64_t pending,
+                 bool submitted, bool rescue) const noexcept {
+        return draining && left >= 128 && geometry >= (tailMin ? tailMin : (compact168 ? 704u : 800u)) && sent < limit &&
+               geometry - last_geometry >= 128 && packets - last >= 128 &&
+               AllowFinish166(pending, submitted, rescue);
+    }
+    bool Finish166(unsigned from, unsigned to, bool draining, std::uint64_t left) const noexcept {
+        return middle166 && open_used && from == 3 && to == 5 && draining && left >= 128 &&
+               sent < limit && geometry - last_geometry >= 192 && packets - last >= 192;
+    }
+    bool AllowFinish166(std::uint64_t pending, bool submitted, bool rescue) const noexcept {
+        return submitted && (pending <= 1 || (pending == 2 && rescue && extra_sent < extra_limit));
+    }
+    bool middle166{};
     // Called after the copy packet has been stamped. A geometry prefix
     // may be delivered only once, including the later MRT fallback.
     bool CopyBoundary159(bool draining, std::uint64_t left, unsigned pending,

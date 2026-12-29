@@ -586,7 +586,10 @@ private:
         w.adaptive = true;
         return w;
     }();
+    EldenFeed131::History168 history168{};
     bool paced_mid_submit{};
+    std::atomic<unsigned> tail_checks167{}, tail_sent167{};
+    std::atomic<unsigned> lead_checks166{}, lead_sent166{}, lead_open166{};
     std::atomic<unsigned> copy_checks159{}, copy_sent159{}, copy_drain159{}, copy_left159{};
     std::atomic<unsigned> overlap_checks{}, overlap_busy{}, overlap_refused{},
         overlap_sent{}, overlap_two{}, overlap_draining{}, overlap_tail{}, overlap_geometry{};

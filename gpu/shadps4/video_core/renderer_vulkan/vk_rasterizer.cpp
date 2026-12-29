@@ -1656,6 +1656,7 @@ void Rasterizer::RunDrawPacket(void* context, const u8* data, u32 size) {
             EldenCandidate::Standalone("BB_ER_DIRECT118") &&
             !EldenCandidate::Standalone("BB_ELDEN_EMPTY239");
     }();
+    static const bool feed166 = EldenCandidate::Standalone("BB_ER_LEAD166");
     if (boundary157 && packet.kind == PacketKind::Draw && self.elden_advance &&
         BbSettings::Get().elden_ring && self.scheduler.OpenColors157() >= 3 &&
         !self.skin_batch && !self.attachment_feedback_loop && !self.runtime.HasImageBarriers() &&
@@ -1666,18 +1667,22 @@ void Rasterizer::RunDrawPacket(void* context, const u8* data, u32 size) {
         const unsigned colors = std::bit_width(key.mrt_mask);
         const bool draining = self.draw_pipe->ProducerDraining();
         const auto left = draining ? self.draw_pipe->SubmissionTail() : 0;
-        if (self.paced134.Boundary157(self.scheduler.OpenColors157(), colors, draining, left)) {
+        const bool finish166 = feed166 && self.paced134.Finish166(
+            self.scheduler.OpenColors157(), colors, draining, left);
+        if (finish166 || self.paced134.Boundary157(self.scheduler.OpenColors157(), colors, draining, left)) {
             ++self.overlap_checks;
             const auto pending = self.PendingSubmissions();
             static const bool rescue158 = EldenCandidate::Standalone("BB_ER_RESCUE140");
-            if (!self.paced134.Admit158(pending, draining,
-                    self.scheduler.SubmittedTick() + 1 == self.scheduler.CurrentTick(), rescue158)) {
+            const bool submitted = self.scheduler.SubmittedTick() + 1 == self.scheduler.CurrentTick();
+            if (!(finish166 ? self.paced134.AllowFinish166(pending, submitted, rescue158)
+                             : self.paced134.Admit158(pending, draining, submitted, rescue158))) {
                 ++self.overlap_busy;
             } else if (!self.scheduler.TrySubmitStored157()) {
                 ++self.overlap_refused;
             } else {
                 // The normal BeginRendering path orders the next LOAD with
                 // color_stores and depth_stores, including across command buffers.
+                if (finish166) self.paced134.middle166 = false;
                 self.overlap_tail.fetch_add(static_cast<unsigned>(left), std::memory_order_relaxed);
                 self.overlap_geometry.fetch_add(self.paced134.geometry - self.paced134.last_geometry,
                                                 std::memory_order_relaxed);
@@ -1905,21 +1910,60 @@ void Rasterizer::RunDrawPacket(void* context, const u8* data, u32 size) {
         const bool probe159 = self.paced134.Probe(geometry, draining, left, closed, split);
         const bool transfer159 = safe && self.scheduler.IsRendering() &&
             self.scheduler.versions.count == 1 && self.scheduler.versions.entries[0].transfer;
+        static const bool feed167 = feed166 && EldenCandidate::Standalone("BB_ER_FEED167");
+        static const bool feed168 = feed167 && EldenCandidate::Standalone("BB_ER_FEED168");
+        static const bool feed169 = feed168 && EldenCandidate::Standalone("BB_ER_FEED169");
+        if (feed167 && boundary157 && closed && cs && !indirect &&
+            (!feed168 || self.history168.Eligible()) &&
+            self.paced134.Tail167(draining, left, 0, true, rescue140) &&
+            self.paced134.Dispatch169(feed169, static_cast<const ComputePipeline*>(packet.pipeline)
+                ->GetStage(Shader::SwStage::Compute).pgm_hash, cs->dim_x, cs->dim_y, cs->dim_z) &&
+            !Trail::Active(self.scheduler) && !g_gpu_checkpoints && !g_gpu_checkpoints_nv &&
+            !EmulatorSettings.IsPatchShaders()) {
+            if (feed169) ++self.paced134.tailProbes169;
+            ++self.tail_checks167;
+            const auto pending = self.PendingSubmissions();
+            const bool submitted = self.scheduler.SubmittedTick() + 1 == self.scheduler.CurrentTick();
+            if (self.paced134.Tail167(draining, left, pending, submitted, rescue140) &&
+                self.scheduler.TrySubmitReady()) {
+                self.paced134.Sent(true, static_cast<unsigned>(pending));
+                self.paced134.middle166 = false;
+                self.elden_submitted = self.elden_refed = true;
+                self.paced134.secondSent169 = self.paced134.tailProbes169 == 2;
+                ++self.tail_sent167;
+                ++BbStats::midframe_flushes;
+                return;
+            }
+        }
+        const bool middle166 = feed166 && self.paced134.Middle166(draining, left, 0, true, rescue140);
+        const bool early166 = feed166 && self.paced134.Lead166(draining, 0, true, rescue140);
         if (boundary157 && (closed || transfer159) && cs && !indirect &&
             cs->dim_x == 45 && cs->dim_y == 1 && cs->dim_z == 1 &&
             static_cast<const ComputePipeline*>(packet.pipeline)
                 ->GetStage(Shader::SwStage::Compute).pgm_hash == 0xd32275e0ULL &&
             !Trail::Active(self.scheduler) && !g_gpu_checkpoints && !g_gpu_checkpoints_nv &&
             !EmulatorSettings.IsPatchShaders() &&
-            self.paced134.CopyBoundary159(draining, left, 0, true, rescue140)) {
+            (early166 || middle166 || self.paced134.CopyBoundary159(draining, left, 0, true, rescue140))) {
             const auto pending159 = self.PendingSubmissions();
             const bool submitted159 = self.scheduler.SubmittedTick() + 1 == self.scheduler.CurrentTick();
             ++self.copy_checks159;
-            if (pending159 <= 2 && self.paced134.CopyBoundary159(draining, left,
-                    static_cast<unsigned>(pending159), submitted159, rescue140) &&
+            if (early166) ++self.lead_checks166;
+            const bool admitted166 = early166
+                ? self.paced134.Lead166(draining, pending159, submitted159, rescue140)
+                : middle166 ? self.paced134.Middle166(draining, left, pending159, submitted159, rescue140)
+                : pending159 <= 2 && self.paced134.CopyBoundary159(draining, left,
+                    static_cast<unsigned>(pending159), submitted159, rescue140);
+            if (admitted166 &&
                 (closed ? self.scheduler.TrySubmitReady() : self.scheduler.TrySubmitStored157())) {
                 publish_geometry(transfer159, true);
-                self.paced134.Sent(true, static_cast<unsigned>(pending159));
+                if (early166) {
+                    self.paced134.SentLead166(static_cast<unsigned>(pending159));
+                    ++self.lead_sent166;
+                    if (transfer159) ++self.lead_open166;
+                } else {
+                    self.paced134.middle166 = middle166;
+                    self.paced134.Sent(true, static_cast<unsigned>(pending159));
+                }
                 self.elden_submitted = self.elden_refed = true;
                 ++self.copy_sent159;
                 if (draining) ++self.copy_drain159;
@@ -2253,6 +2297,14 @@ void Rasterizer::PrintPipeStats() {
         pending_probes = pending_hits = 0;
         std::printf("Elden full shadows: %u early feeds over %.2f s\n",
                     elden_early_feeds.exchange(0), seconds);
+        if (tail_checks167.load(std::memory_order_relaxed)) {
+            std::printf("ER167 closed tail checks=%u sent=%u seconds=%.3f\n",
+                tail_checks167.exchange(0), tail_sent167.exchange(0), seconds);
+        }
+        if (lead_checks166.load(std::memory_order_relaxed)) {
+            std::printf("ER166 lead checks=%u sent=%u stored=%u seconds=%.3f\n",
+                lead_checks166.exchange(0), lead_sent166.exchange(0), lead_open166.exchange(0), seconds);
+        }
         if (scheduler.DeliveryDiagnostics()) {
             std::printf("ER159 copy checks=%u sent=%u draining=%u packetsLeft=%u\n",
                 copy_checks159.exchange(0), copy_sent159.exchange(0),
@@ -4442,7 +4494,21 @@ void Rasterizer::OnSubmit() {
     ready_batch = {};
     tail124 = {};
     if (!paced_mid_submit) {
+        static const bool adapt168 = EldenCandidate::Standalone("BB_ER_FEED168") &&
+            EldenCandidate::Standalone("BB_ER_FEED167") && EldenCandidate::Standalone("BB_ER_LEAD166");
+        // The previous completed window supplies a size hint only. All per-packet
+        // checks, minimum spacing, attachment stores and queue limits still apply.
+        static const bool adapt169 = adapt168 && EldenCandidate::Standalone("BB_ER_FEED169");
+        const auto previous = paced134.geometry;
+        const bool compact = adapt168 && !adapt169 && history168.Compact(previous);
+        if (adapt169) history168.Second169(paced134.tailProbes169 >= 2, paced134.secondSent169);
+        if (adapt168) history168.Complete(paced134.lead166 || paced134.open_used);
         paced134 = {};
+        paced134.compact168 = compact;
+        if (adapt169) {
+            paced134.delay169 = history168.delayed != 0;
+            paced134.Scale169(previous);
+        }
         paced134.Configure(32,64,4);
         paced134.adaptive = true;
         if (BbStats::Enabled() && OnStageA()) ++paced_primary;
