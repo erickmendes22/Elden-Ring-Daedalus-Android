@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <chrono>
+#include <cstdlib>
 #include <algorithm>
 #include <vector>
 #include <unordered_map>
@@ -480,6 +481,11 @@ void Liverpool::Process(std::stop_token stoken) {
         // g2-arm64 diagnosis: BB_IDLE_STATS (a frame end: decoded, flushed, drained, signaled).
         const bool flush_requested = submit_done.exchange(false);
         const bool frame_end = flush_requested && IdleStatsOn();
+        // Measure the existing boundaries without adding a diagnostic drain.
+        static const bool timing173 = std::getenv("BB_ER_PAGE173") != nullptr;
+        const bool observe173 = timing173 && flush_requested && rasterizer;
+        const u64 start173 = observe173 ? SteadyNs() : 0;
+        u64 submit173 = 0, flush173 = 0, copies173 = 0;
         const u64 t_decoded = frame_end ? SteadyNs() : 0;
         u64 t_flushed = t_decoded, t_piped = t_decoded, t_submitted = t_decoded;
         const u64 pending = frame_end && rasterizer ? rasterizer->DrawPipePending() : 0;
@@ -492,9 +498,11 @@ void Liverpool::Process(std::stop_token stoken) {
                     t_piped = SteadyNs();
                 }
                 rasterizer->OnSubmit();
+                if (observe173) submit173 = SteadyNs();
                 t_submitted = frame_end ? SteadyNs() : 0;
                 rasterizer->Flush();
             }
+            if (observe173) flush173 = SteadyNs();
             t_flushed = frame_end ? SteadyNs() : 0;
         }
 
@@ -513,7 +521,31 @@ void Liverpool::Process(std::stop_token stoken) {
             // guest may rewrite their sources (a submission deferred to that thread no longer
             // waits for them here, BB_DEFERRED_SUBMIT).
             rasterizer->WaitHostCopies();
+            if (observe173) copies173 = SteadyNs();
             rasterizer->WaitDeferredSignals();
+        }
+        if (observe173) {
+            struct Window173 {
+                u64 start{}, n{}, submit{}, flush{}, drainCopies{}, signals{}, peak{};
+            };
+            static thread_local Window173 w;
+            const u64 end173 = SteadyNs();
+            if (!w.start) w.start = start173;
+            ++w.n;
+            w.submit += submit173 - start173;
+            w.flush += flush173 - submit173;
+            w.drainCopies += copies173 - flush173;
+            w.signals += end173 - copies173;
+            w.peak = std::max(w.peak, end173 - start173);
+            if (end173 - w.start >= 5000000000ULL) {
+                const double scale = 1.0 / (1000.0 * w.n);
+                std::printf("ER173 ends=%llu seconds=%.3f avgUs submitWithDrain=%.2f flush=%.2f "
+                            "drainCopies=%.2f signals=%.2f maxEndUs=%.2f\n",
+                            static_cast<unsigned long long>(w.n), (end173 - w.start) / 1e9,
+                            w.submit * scale, w.flush * scale, w.drainCopies * scale,
+                            w.signals * scale, w.peak / 1000.0);
+                w = {};
+            }
         }
         if (frame_end) {
             IdleStatsFrame(g_idle.submit_done_ns.load(std::memory_order_relaxed), t_decoded,

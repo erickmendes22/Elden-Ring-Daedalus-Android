@@ -312,6 +312,10 @@ public class GameActivity extends SDLActivity {
                 // Ignore retired preferences and any stale per-game environment.
                 Os.setenv("BB_ELDEN_PROFILE221","0",true);
                 Os.setenv("BB_ELDEN_NATIVE_READ223","0",true);
+                boolean pages173 = baseGame && getIntent().getBooleanExtra("er_pages173", true);
+                if (baseGame) Os.setenv("BB_ER_PAGE173",pages173?"1":"0",true);
+                else Os.unsetenv("BB_ER_PAGE173");
+                LogExport.note(this,"ER173 demandPages="+pages173+"\n");
                 Os.setenv("BB_ELDEN_INLINE_SIGNALS","0",true);
                 Os.setenv("BB_ELDEN_PENDING223","0",true);
                 Os.setenv("BB_ELDEN_GEOMETRY211","0",true);

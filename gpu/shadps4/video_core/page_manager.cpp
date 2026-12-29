@@ -14,6 +14,7 @@
 #include "core/signals.h"
 #include "video_core/page_manager.h"
 #include "video_core/page_watcher_update.h"
+#include "video_core/page_storage173.h"
 #include "video_core/renderer_vulkan/vk_rasterizer.h"
 
 #ifndef _WIN64
@@ -179,7 +180,8 @@ struct PageManager::Impl {
             });
     }
 
-    std::array<PageState, NUM_ADDRESS_PAGES> cached_pages{};
+    PageWatchers::CounterTable<PageState, NUM_ADDRESS_PAGES> cached_pages{
+        [] { const char* value = std::getenv("BB_ER_PAGE173"); return value && *value == '1'; }()};
 #ifdef PTHREAD_ADAPTIVE_MUTEX_INITIALIZER_NP
     using LockType = Common::AdaptiveMutex;
 #else
