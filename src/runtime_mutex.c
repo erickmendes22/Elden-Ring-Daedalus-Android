@@ -8,7 +8,7 @@
 #include <errno.h>
 #include <time.h>
 typedef struct { int type; } GuestAttr;
-typedef struct { _Alignas(64) pthread_mutex_t native; } GuestMutex;
+typedef struct { _Alignas(64) uintptr_t owner; pthread_mutex_t native; } GuestMutex;
 static size_t created;
 static int32_t translate_mutex_error(int e);
 static inline int32_t orbis_error(int e) {
@@ -46,6 +46,48 @@ static ABI int32_t attr_destroy(GuestAttr **attr) {
     if (!attr || !*attr) return orbis_error(EINVAL);
     free(*attr); *attr = NULL; return 0;
 }
+/* FEX only. An uncontended guest pair uses CAS directly on the first
+ * word. No pthread layout assumptions. 0 free, aligned TCB thread pointer
+ * owned, low bit requests conversion, 1 permanently native. */
+static void *(*thread_identity)(void);
+void runtime_mutex_inline_init(void *(*identity)(void)) { thread_identity = identity; }
+static pthread_mutex_t mutex_handoff = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t converted = PTHREAD_COND_INITIALIZER;
+static int native_mode(GuestMutex *m, int probe, const struct timespec *deadline) {
+    uintptr_t v = __atomic_load_n(&m->owner, __ATOMIC_ACQUIRE);
+    if (v == 1) return 0;
+    const uintptr_t self = (uintptr_t)thread_identity();
+    pthread_mutex_lock(&mutex_handoff);
+    int e = 0;
+    for (;;) {
+        v = __atomic_load_n(&m->owner, __ATOMIC_ACQUIRE);
+        if (v == 1) break;
+        if (!v) {
+            if (__atomic_compare_exchange_n(&m->owner, &v, 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+                break;
+            continue;
+        }
+        if ((v & ~(uintptr_t)1) == self) {
+            // Transfer ownership before waking competitors. Recursive lock,
+            // cond wait, and unlock then see a genuinely held native mutex.
+            e = pthread_mutex_lock(&m->native);
+            if (!e) {
+                __atomic_store_n(&m->owner, 1, __ATOMIC_RELEASE);
+                if (v & 1) pthread_cond_broadcast(&converted);
+            }
+            break;
+        }
+        if (probe) { e = probe; break; }
+        if (!(v & 1) && !__atomic_compare_exchange_n(&m->owner, &v, v|1, 0,
+                                                       __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+            continue;
+        e = deadline ? pthread_cond_timedwait(&converted, &mutex_handoff, deadline)
+                     : pthread_cond_wait(&converted, &mutex_handoff);
+        if (e) break;
+    }
+    pthread_mutex_unlock(&mutex_handoff);
+    return e;
+}
 static ABI int32_t mutex_init(GuestMutex **out, GuestAttr **attr, const char *name) {
     (void)name;
     if (!out || (attr && !*attr)) return orbis_error(EINVAL);
@@ -63,6 +105,7 @@ static ABI int32_t mutex_init(GuestMutex **out, GuestAttr **attr, const char *na
     if (!e) e = pthread_mutex_init(&mutex->native, &native_attr);
     pthread_mutexattr_destroy(&native_attr);
     if (e) { free(mutex); return orbis_error(e); }
+    mutex->owner = thread_identity ? 0 : 1;
     *out = mutex; __atomic_fetch_add(&created, 1, __ATOMIC_RELAXED); return 0;
 }
 static pthread_mutex_t static_init = PTHREAD_MUTEX_INITIALIZER;
@@ -87,10 +130,21 @@ static inline int32_t ensure_mutex(GuestMutex **mutex, GuestMutex **ready) {
     if (value == 2) return orbis_error(EINVAL);
     return create_static_mutex(mutex,ready);
 }
+// Lazy handles enter the host once. Avoid permanently converting a free
+// mutex just because the first use had to allocate its backing object.
+static int claim_free(GuestMutex *m) {
+    uintptr_t v = __atomic_load_n(&m->owner, __ATOMIC_ACQUIRE);
+    if (v != 0) return 0;
+    return __atomic_compare_exchange_n(&m->owner, &v, (uintptr_t)thread_identity(),
+                                       0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+}
 static ABI int32_t mutex_lock(GuestMutex **mutex) {
     GuestMutex *ready;
     int32_t e = ensure_mutex(mutex,&ready);
     if (e) return e;
+    if (claim_free(ready)) return 0;
+    e = native_mode(ready, 0, NULL);
+    if (e) return orbis_error(e);
     e = orbis_error(pthread_mutex_lock(&ready->native));
     return e;
 }
@@ -98,19 +152,25 @@ static ABI int32_t mutex_trylock(GuestMutex **mutex) {
     GuestMutex *ready;
     int32_t e = ensure_mutex(mutex,&ready);
     if (e) return e;
+    if (claim_free(ready)) return 0;
+    e = native_mode(ready, EBUSY, NULL);
+    if (e) return orbis_error(e);
     e = orbis_error(pthread_mutex_trylock(&ready->native));
     return e;
 }
 static ABI int32_t mutex_unlock(GuestMutex **mutex) {
     if (!mutex) return orbis_error(EINVAL);
     GuestMutex *ready = __atomic_load_n(mutex, __ATOMIC_ACQUIRE);
-    if (__builtin_expect((uintptr_t)ready > 2, 1))
-        return orbis_error(pthread_mutex_unlock(&ready->native));
+    if (__builtin_expect((uintptr_t)ready > 2, 1)) {
+        int e = native_mode(ready, EPERM, NULL);
+        return orbis_error(e ? e : pthread_mutex_unlock(&ready->native));
+    }
     return orbis_error((uintptr_t)ready == 2 ? EINVAL : EPERM);
 }
 static ABI int32_t mutex_destroy(GuestMutex **mutex) {
     if (!mutex || (uintptr_t)*mutex == 2) return orbis_error(EINVAL);
     if ((uintptr_t)*mutex < 2) return 0;
+    if (__atomic_load_n(&(*mutex)->owner, __ATOMIC_ACQUIRE) > 1) return orbis_error(EBUSY);
     int e = pthread_mutex_destroy(&(*mutex)->native);
     if (!e) { free(*mutex); *mutex = (GuestMutex *)(uintptr_t)2; }
     return orbis_error(e);
@@ -129,6 +189,8 @@ static ABI int32_t mutex_timedlock(GuestMutex **mutex, uint32_t usec) {
     if (e) return e;
     struct timespec end;
     if (deadline_after(&end, usec)) return orbis_error(EINVAL);
+    e = native_mode(ready, 0, &end);
+    if (e) return timed_error(e);
     e = timed_error(pthread_mutex_timedlock(&ready->native, &end));
     return e;
 }
@@ -169,12 +231,16 @@ static ABI int32_t cond_wait(GuestCond **cond, GuestMutex **mutex) {
     int32_t e = ensure_cond(cond);
     if (e) return e;
     if (!mutex || (uintptr_t)*mutex < 3) return orbis_error(EINVAL);
+    e = native_mode(*mutex, EPERM, NULL);
+    if (e) return orbis_error(e);
     return orbis_error(pthread_cond_wait(&(*cond)->native, &(*mutex)->native));
 }
 static int32_t cond_wait_until(GuestCond **cond, GuestMutex **mutex, const struct timespec *end) {
     int32_t e = ensure_cond(cond);
     if (e) return e;
     if (!mutex || (uintptr_t)*mutex < 3 || !end) return orbis_error(EINVAL);
+    e = native_mode(*mutex, EPERM, NULL);
+    if (e) return orbis_error(e);
     return timed_error(pthread_cond_timedwait(&(*cond)->native, &(*mutex)->native, end));
 }
 static ABI int32_t cond_timedwait(GuestCond **cond, GuestMutex **mutex, uint32_t usec) {
@@ -288,4 +354,12 @@ int runtime_mutex_register_args(const void *fn) {
            fn == (const void *)posix_cond_timedwait ||
            fn == (const void *)posix_cond_signal ||
            fn == (const void *)posix_cond_broadcast;
+}
+
+int runtime_mutex_inline_op(const void *fn) {
+    if (!thread_identity) return 0;
+    if (fn == (const void *)mutex_lock || fn == (const void *)posix_mutex_lock ||
+        fn == (const void *)mutex_trylock || fn == (const void *)posix_mutex_trylock) return 1;
+    if (fn == (const void *)mutex_unlock || fn == (const void *)posix_mutex_unlock) return 2;
+    return 0;
 }

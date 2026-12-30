@@ -12,9 +12,12 @@
 #include "guest_cpu.h"
 #include "guest_host_registry.h"
 #include "er_sync174.h"
+#include "er_mutex_inline.h"
 #include "guest_callret_stack.h"
 extern "C" {
 void runtime_report(void);
+int runtime_mutex_inline_op(const void*);
+void runtime_mutex_inline_init(void* (*)(void));
 int runtime_mutex_register_args(const void*);
 int runtime_rwlock_register_args(const void*);
 int runtime_sema_register_args(const void*);
@@ -94,7 +97,9 @@ uint8_t* g_veneer_space = nullptr;
 size_t g_veneer_space_used = 0;
 
 uintptr_t AllocateVeneer(uint32_t id, const void* fn, GuestAbi abi) {
-  if (g_chunk_used + kVeneerSize > kChunk) {
+  const int op = abi == GUEST_ABI_SYSV ? runtime_mutex_inline_op(fn) : 0;
+  const size_t bytes_needed = op ? 64 : kVeneerSize;
+  if (g_chunk_used + bytes_needed > kChunk) {
     if (g_veneer_space_used + kChunk > kVeneerSpace) Fatal("out of veneer space");
     g_chunk = g_veneer_space + g_veneer_space_used;
     g_veneer_space_used += kChunk;
@@ -102,7 +107,7 @@ uintptr_t AllocateVeneer(uint32_t id, const void* fn, GuestAbi abi) {
     if (mprotect(g_chunk, kChunk, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) Fatal("veneer mprotect");
   }
   uint8_t* code = g_chunk + g_chunk_used;
-  g_chunk_used += kVeneerSize;
+  g_chunk_used += bytes_needed;
   const uint8_t bytes[kVeneerSize] = {0x49, 0x89, 0xca,                          // mov r10, rcx
                                       0xb8, uint8_t(id), uint8_t(id >> 8),       // mov eax, id
                                       uint8_t(id >> 16), uint8_t(id >> 24),
@@ -116,7 +121,8 @@ uintptr_t AllocateVeneer(uint32_t id, const void* fn, GuestAbi abi) {
     std::memcpy(code + 4, &value, sizeof(value));
     code[8] = code[9] = 0x90;
   }
-  __builtin___clear_cache(reinterpret_cast<char*>(code), reinterpret_cast<char*>(code + kVeneerSize));
+  if (op) er_mutex_code(code, op);
+  __builtin___clear_cache(reinterpret_cast<char*>(code), reinterpret_cast<char*>(code + bytes_needed));
   return reinterpret_cast<uintptr_t>(code);
 }
 
@@ -365,6 +371,7 @@ void ProfRegisterThread();
 void EnsureThread() {
   HostThread& t = t_host;
   if (t.fex) return;
+  if (!t.gs_base && !std::getenv("BB_ER_NATIVE_MUTEX")) runtime_guest_thread_self();
   if (!t.stack_top) {
     // A host thread the guest did not create (decoder callbacks, the main thread before
     // guest_call_on_stack): a private guest stack.
@@ -602,6 +609,9 @@ int guest_cpu_init(void) {
   g_context->EnableExitOnHLT();
   if (!g_context->InitCore()) return -1;
   std::printf("Guest CPU: FEXCore (AVX %s)\n", g_features.SupportsAVX ? "yes" : "no");
+  if (!std::getenv("BB_ER_NATIVE_MUTEX")) runtime_mutex_inline_init(runtime_guest_thread_self);
+  std::printf("ER175 FEX inline mutex=%d (ER174 mutexCond counts host calls only)\n",
+              !std::getenv("BB_ER_NATIVE_MUTEX"));
   ProfStart();
   return 0;
 }
